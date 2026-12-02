@@ -1,0 +1,7 @@
+node_modules/
+*.log
+.waveai-proxy.log
+.waveai-usage.json
+.waveai-usage.jsonl
+keys.json
+.DS_Store
