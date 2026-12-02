@@ -1078,7 +1078,7 @@ module.exports = {
   default: Plugin.define({
     i18n: { en: { title: "WaveAI usage", heading: "Usage" } },
     setup(ctx) {
-      const endpoint = (ctx.options && ctx.options.usageEndpoint) || "http://127.0.0.1:17331/usage";
+      const endpoint = (ctx.options && ctx.options.usageEndpoint) || "http://127.0.0.1:17336/usage";
       const refreshMs = Math.max(1000, Number(ctx.options && ctx.options.refreshMs) || 5000);
       const key = `${ctx.id}:usage`;
       const statusUrl = endpoint.replace(/\/usage\/?$/, "/status");
@@ -1123,18 +1123,21 @@ module.exports = {
           };
         },
       };
-      ctx.add(Registry.define("prism-usage.working-providers"), timer);
-      const shared = ctx.use(Contract.define("prism-usage.working"));
+      ctx.add(Registry.define("waveai-usage.working-providers"), timer);
+      const shared = ctx.use(Contract.define("waveai-usage.working"));
       ctx.add(ComposerPill, () => shared().status === "active" ? undefined : {
-        id: "working", order: 5,
+        id: "waveai-working", order: 5,
         show(input) {
           const session = input.session;
-          if (session.server.data.session.get(session.id)?.model?.providerID === timer.id) return timer.show(input);
+          // Both WaveAI providers feed this proxy pair: the direct one and the
+          // paced one. fasfas sessions are someone else's pill.
+          const provider = session.server.data.session.get(session.id)?.model?.providerID;
+          if (provider === "waveai" || provider === "wave-proxy") return timer.show(input);
         },
       });
 
       const tab = {
-        id: "usage",
+        id: "waveai-usage",
         get title() { return ctx.t("title"); },
         closable: "compact",
         fallback: true,
@@ -1146,7 +1149,7 @@ module.exports = {
       };
 
       ctx.add(Panel, {
-        id: "usage",
+        id: "waveai-usage",
         region: "side",
         width: "narrow",
         mobile: {
@@ -1156,7 +1159,7 @@ module.exports = {
           icon: "status",
           cached: true,
         },
-        list: (input) => (input.open.includes("usage") ? [tab] : []),
+        list: (input) => (input.open.includes("waveai-usage") ? [tab] : []),
         render: () => buildPanel(endpoint, refreshMs, ctx.t("heading"), () => {
           const s = ctx.sessions && ctx.sessions.current ? ctx.sessions.current() : null;
           return s && s.id ? s.id : null;
@@ -1171,7 +1174,7 @@ module.exports = {
 
       ctx.add(MenuItem, () => ({
         menu: "session.panel",
-        id: "usage",
+        id: "waveai-usage",
         title: ctx.t("title"),
         icon: "status",
         description: "tokens · cost · tps",
@@ -1179,7 +1182,7 @@ module.exports = {
       }));
 
       ctx.add(Command, () => ({
-        id: "usage",
+        id: "waveai-usage",
         title: ctx.t("title"),
         section: "navigation",
         run: open,
