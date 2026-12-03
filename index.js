@@ -1217,7 +1217,16 @@ function looksLikeCompaction(meta) {
   if (meta.model === COMPACTION_MODEL) return false;
   const tools = meta.json.tools;
   if (Array.isArray(tools) && tools.length > 0) return false; // normal tool turn
-  return meta.chars >= COMPACTION_MIN_CHARS;
+  if (meta.chars < COMPACTION_MIN_CHARS) return false;
+  // Size + no tools also matches ordinary big requests (a speed test, a huge
+  // paste), and buffering those adds full turn latency before the first byte.
+  // OpenCode's compaction always ends with the continuation-summary instruction
+  // ("...continuation summary that will allow you... to resume work efficiently
+  // in a future context window..."), so require that marker in the last message.
+  const msgs = Array.isArray(meta.json.messages) ? meta.json.messages : [];
+  const last = msgs[msgs.length - 1];
+  const text = JSON.stringify(last ?? "");
+  return /continuation summary|resume work efficiently in a future context window|summarize the session|summarise the session/i.test(text);
 }
 
 function visionCacheGet(key) {

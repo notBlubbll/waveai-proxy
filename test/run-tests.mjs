@@ -318,12 +318,15 @@ log("\n/status");
 log("\ncompaction: blocked finish hands off to the fallback model");
 {
   const before = seen.length;
-  const bigPrompt = "Summarise the following session. ".repeat(20);
+  // The body must look like OpenCode's real compaction: the continuation-summary
+  // instruction in the last message (see looksLikeCompaction), no tools.
+  const bigPrompt = "Summarise the following session. ".repeat(20) +
+    " Write a continuation summary that will allow you to resume work efficiently in a future context window.";
   const r = await fetch(`${base}/v1/chat/completions`, {
     method: "POST",
     headers: { authorization: "Bearer test-key", "content-type": "application/json" },
     body: JSON.stringify({
-      model: "mock-compact", stream: true,
+      model: "mock-compact",
       messages: [{ role: "user", content: bigPrompt }],
     }),
   });
@@ -343,7 +346,10 @@ log("\ncompaction: blocked finish hands off to the fallback model");
 log("\ncompaction: waits for in-flight requests to settle");
 {
   const before = seen.length;
-  const bigPrompt = "Summarise the following session. ".repeat(20);
+  // big enough to pass COMPACTION_MIN_CHARS and carrying the summary marker, so
+  // it is recognised as compaction (and therefore defers while anything is in flight)
+  const bigPrompt = "Summarise the following session. ".repeat(20) +
+    " Write a continuation summary that will allow you to resume work efficiently in a future context window.";
   const slow = fetch(`${base}/v1/chat/completions`, {
     method: "POST",
     headers: { authorization: "Bearer test-key", "content-type": "application/json" },
@@ -353,7 +359,7 @@ log("\ncompaction: waits for in-flight requests to settle");
   const compact = fetch(`${base}/v1/chat/completions`, {
     method: "POST",
     headers: { authorization: "Bearer test-key", "content-type": "application/json" },
-    body: JSON.stringify({ model: "mock-compact", stream: true, messages: [{ role: "user", content: bigPrompt }] }),
+    body: JSON.stringify({ model: "mock-compact", messages: [{ role: "user", content: bigPrompt }] }),
   });
   await slow.then((r) => r.text());
   await compact.then((r) => r.text());
@@ -368,12 +374,13 @@ log("\ncompaction: waits for in-flight requests to settle");
 log("\ncompaction: a request with tools is NOT treated as compaction");
 {
   const before = seen.length;
-  const bigPrompt = "Summarise the following session. ".repeat(20);
+  const bigPrompt = "Summarise the following session. ".repeat(20) +
+    " Write a continuation summary that will allow you to resume work efficiently in a future context window.";
   const r = await fetch(`${base}/v1/chat/completions`, {
     method: "POST",
     headers: { authorization: "Bearer test-key", "content-type": "application/json" },
     body: JSON.stringify({
-      model: "mock-compact", stream: true,
+      model: "mock-compact",
       tools: [{ type: "function", function: { name: "read", description: "read", parameters: { type: "object", properties: {} } } }],
       messages: [{ role: "user", content: bigPrompt }],
     }),
@@ -381,6 +388,24 @@ log("\ncompaction: a request with tools is NOT treated as compaction");
   await r.text();
   const calls = seen.slice(before);
   ok("no handoff for a tool-carrying request", !calls.some((c) => c.body.model === "mock-handoff"), JSON.stringify(calls.map((c) => c.body.model)));
+}
+
+log("\ncompaction: a big streamed request WITHOUT the summary marker is ordinary traffic");
+{
+  const before = seen.length;
+  const bigPrompt = "lorem ipsum dolor sit amet ".repeat(2000) + " and now just answer."; // >20k chars, no summary instruction
+  const r = await fetch(`${base}/v1/chat/completions`, {
+    method: "POST",
+    headers: { authorization: "Bearer test-key", "content-type": "application/json" },
+    body: JSON.stringify({
+      model: "mock-compact", stream: true,
+      messages: [{ role: "user", content: bigPrompt }],
+    }),
+  });
+  await r.text();
+  const calls = seen.slice(before);
+  ok("no handoff without the continuation-summary marker",
+    !calls.some((c) => c.body.model === "mock-handoff"), JSON.stringify(calls.map((c) => c.body.model)));
 }
 
 log("\ntoken budget (1000 tokens per 1000ms)");
