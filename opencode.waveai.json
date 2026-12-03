@@ -37,6 +37,7 @@
                                 "low",
                                 "medium",
                                 "high",
+                                "xhigh",
                                 "max"
                             ]
                         }
@@ -70,7 +71,7 @@
                         {
                             "id": "xhigh",
                             "settings": {
-                                "reasoningEffort": "high"
+                                "reasoningEffort": "xhigh"
                             }
                         },
                         {
@@ -106,6 +107,7 @@
                                 "low",
                                 "medium",
                                 "high",
+                                "xhigh",
                                 "max"
                             ]
                         }
@@ -139,7 +141,7 @@
                         {
                             "id": "xhigh",
                             "settings": {
-                                "reasoningEffort": "high"
+                                "reasoningEffort": "xhigh"
                             }
                         },
                         {
@@ -175,6 +177,7 @@
                                 "low",
                                 "medium",
                                 "high",
+                                "xhigh",
                                 "max"
                             ]
                         }
@@ -208,7 +211,7 @@
                         {
                             "id": "xhigh",
                             "settings": {
-                                "reasoningEffort": "high"
+                                "reasoningEffort": "xhigh"
                             }
                         },
                         {
@@ -244,6 +247,7 @@
                                 "low",
                                 "medium",
                                 "high",
+                                "xhigh",
                                 "max"
                             ]
                         }
@@ -277,7 +281,7 @@
                         {
                             "id": "xhigh",
                             "settings": {
-                                "reasoningEffort": "high"
+                                "reasoningEffort": "xhigh"
                             }
                         },
                         {
@@ -313,6 +317,7 @@
                                 "low",
                                 "medium",
                                 "high",
+                                "xhigh",
                                 "max"
                             ]
                         }
@@ -346,7 +351,7 @@
                         {
                             "id": "xhigh",
                             "settings": {
-                                "reasoningEffort": "high"
+                                "reasoningEffort": "xhigh"
                             }
                         },
                         {
@@ -382,6 +387,7 @@
                                 "low",
                                 "medium",
                                 "high",
+                                "xhigh",
                                 "max"
                             ]
                         }
@@ -415,7 +421,7 @@
                         {
                             "id": "xhigh",
                             "settings": {
-                                "reasoningEffort": "high"
+                                "reasoningEffort": "xhigh"
                             }
                         },
                         {
@@ -451,6 +457,7 @@
                                 "low",
                                 "medium",
                                 "high",
+                                "xhigh",
                                 "max"
                             ]
                         }
@@ -484,7 +491,7 @@
                         {
                             "id": "xhigh",
                             "settings": {
-                                "reasoningEffort": "high"
+                                "reasoningEffort": "xhigh"
                             }
                         },
                         {
@@ -520,6 +527,7 @@
                                 "low",
                                 "medium",
                                 "high",
+                                "xhigh",
                                 "max"
                             ]
                         }
@@ -553,7 +561,7 @@
                         {
                             "id": "xhigh",
                             "settings": {
-                                "reasoningEffort": "high"
+                                "reasoningEffort": "xhigh"
                             }
                         },
                         {
@@ -589,6 +597,7 @@
                                 "low",
                                 "medium",
                                 "high",
+                                "xhigh",
                                 "max"
                             ]
                         }
@@ -622,7 +631,7 @@
                         {
                             "id": "xhigh",
                             "settings": {
-                                "reasoningEffort": "high"
+                                "reasoningEffort": "xhigh"
                             }
                         },
                         {
@@ -658,6 +667,7 @@
                                 "low",
                                 "medium",
                                 "high",
+                                "xhigh",
                                 "max"
                             ]
                         }
@@ -691,7 +701,7 @@
                         {
                             "id": "xhigh",
                             "settings": {
-                                "reasoningEffort": "high"
+                                "reasoningEffort": "xhigh"
                             }
                         },
                         {
@@ -727,6 +737,7 @@
                                 "low",
                                 "medium",
                                 "high",
+                                "xhigh",
                                 "max"
                             ]
                         }
@@ -760,7 +771,7 @@
                         {
                             "id": "xhigh",
                             "settings": {
-                                "reasoningEffort": "high"
+                                "reasoningEffort": "xhigh"
                             }
                         },
                         {
@@ -796,6 +807,7 @@
                                 "low",
                                 "medium",
                                 "high",
+                                "xhigh",
                                 "max"
                             ]
                         }
@@ -829,7 +841,7 @@
                         {
                             "id": "xhigh",
                             "settings": {
-                                "reasoningEffort": "high"
+                                "reasoningEffort": "xhigh"
                             }
                         },
                         {
@@ -865,6 +877,7 @@
                                 "low",
                                 "medium",
                                 "high",
+                                "xhigh",
                                 "max"
                             ]
                         }
@@ -898,7 +911,7 @@
                         {
                             "id": "xhigh",
                             "settings": {
-                                "reasoningEffort": "high"
+                                "reasoningEffort": "xhigh"
                             }
                         },
                         {
@@ -934,6 +947,7 @@
                                 "low",
                                 "medium",
                                 "high",
+                                "xhigh",
                                 "max"
                             ]
                         }
@@ -967,7 +981,7 @@
                         {
                             "id": "xhigh",
                             "settings": {
-                                "reasoningEffort": "high"
+                                "reasoningEffort": "xhigh"
                             }
                         },
                         {
@@ -1003,6 +1017,7 @@
                                 "low",
                                 "medium",
                                 "high",
+                                "xhigh",
                                 "max"
                             ]
                         }
@@ -1036,7 +1051,7 @@
                         {
                             "id": "xhigh",
                             "settings": {
-                                "reasoningEffort": "high"
+                                "reasoningEffort": "xhigh"
                             }
                         },
                         {
@@ -1072,6 +1087,7 @@
                                 "low",
                                 "medium",
                                 "high",
+                                "xhigh",
                                 "max"
                             ]
                         }
@@ -1105,7 +1121,7 @@
                         {
                             "id": "xhigh",
                             "settings": {
-                                "reasoningEffort": "high"
+                                "reasoningEffort": "xhigh"
                             }
                         },
                         {
@@ -1141,6 +1157,7 @@
                                 "low",
                                 "medium",
                                 "high",
+                                "xhigh",
                                 "max"
                             ]
                         }
@@ -1174,7 +1191,7 @@
                         {
                             "id": "xhigh",
                             "settings": {
-                                "reasoningEffort": "high"
+                                "reasoningEffort": "xhigh"
                             }
                         },
                         {
@@ -1210,6 +1227,7 @@
                                 "low",
                                 "medium",
                                 "high",
+                                "xhigh",
                                 "max"
                             ]
                         }
@@ -1243,7 +1261,7 @@
                         {
                             "id": "xhigh",
                             "settings": {
-                                "reasoningEffort": "high"
+                                "reasoningEffort": "xhigh"
                             }
                         },
                         {
@@ -1279,6 +1297,7 @@
                                 "low",
                                 "medium",
                                 "high",
+                                "xhigh",
                                 "max"
                             ]
                         }
@@ -1312,7 +1331,7 @@
                         {
                             "id": "xhigh",
                             "settings": {
-                                "reasoningEffort": "high"
+                                "reasoningEffort": "xhigh"
                             }
                         },
                         {
@@ -1348,6 +1367,7 @@
                                 "low",
                                 "medium",
                                 "high",
+                                "xhigh",
                                 "max"
                             ]
                         }
@@ -1381,7 +1401,7 @@
                         {
                             "id": "xhigh",
                             "settings": {
-                                "reasoningEffort": "high"
+                                "reasoningEffort": "xhigh"
                             }
                         },
                         {
@@ -1417,6 +1437,7 @@
                                 "low",
                                 "medium",
                                 "high",
+                                "xhigh",
                                 "max"
                             ]
                         }
@@ -1450,7 +1471,7 @@
                         {
                             "id": "xhigh",
                             "settings": {
-                                "reasoningEffort": "high"
+                                "reasoningEffort": "xhigh"
                             }
                         },
                         {
@@ -1486,6 +1507,7 @@
                                 "low",
                                 "medium",
                                 "high",
+                                "xhigh",
                                 "max"
                             ]
                         }
@@ -1519,7 +1541,7 @@
                         {
                             "id": "xhigh",
                             "settings": {
-                                "reasoningEffort": "high"
+                                "reasoningEffort": "xhigh"
                             }
                         },
                         {
@@ -1555,6 +1577,7 @@
                                 "low",
                                 "medium",
                                 "high",
+                                "xhigh",
                                 "max"
                             ]
                         }
@@ -1588,7 +1611,7 @@
                         {
                             "id": "xhigh",
                             "settings": {
-                                "reasoningEffort": "high"
+                                "reasoningEffort": "xhigh"
                             }
                         },
                         {
@@ -1624,6 +1647,7 @@
                                 "low",
                                 "medium",
                                 "high",
+                                "xhigh",
                                 "max"
                             ]
                         }
@@ -1657,7 +1681,7 @@
                         {
                             "id": "xhigh",
                             "settings": {
-                                "reasoningEffort": "high"
+                                "reasoningEffort": "xhigh"
                             }
                         },
                         {
@@ -1693,6 +1717,7 @@
                                 "low",
                                 "medium",
                                 "high",
+                                "xhigh",
                                 "max"
                             ]
                         }
@@ -1726,7 +1751,7 @@
                         {
                             "id": "xhigh",
                             "settings": {
-                                "reasoningEffort": "high"
+                                "reasoningEffort": "xhigh"
                             }
                         },
                         {
@@ -1762,6 +1787,7 @@
                                 "low",
                                 "medium",
                                 "high",
+                                "xhigh",
                                 "max"
                             ]
                         }
@@ -1795,7 +1821,7 @@
                         {
                             "id": "xhigh",
                             "settings": {
-                                "reasoningEffort": "high"
+                                "reasoningEffort": "xhigh"
                             }
                         },
                         {
@@ -1831,6 +1857,7 @@
                                 "low",
                                 "medium",
                                 "high",
+                                "xhigh",
                                 "max"
                             ]
                         }
@@ -1864,7 +1891,7 @@
                         {
                             "id": "xhigh",
                             "settings": {
-                                "reasoningEffort": "high"
+                                "reasoningEffort": "xhigh"
                             }
                         },
                         {
@@ -1900,6 +1927,7 @@
                                 "low",
                                 "medium",
                                 "high",
+                                "xhigh",
                                 "max"
                             ]
                         }
@@ -1933,7 +1961,7 @@
                         {
                             "id": "xhigh",
                             "settings": {
-                                "reasoningEffort": "high"
+                                "reasoningEffort": "xhigh"
                             }
                         },
                         {

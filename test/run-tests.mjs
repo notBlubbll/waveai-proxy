@@ -32,6 +32,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const seen = [];            // { path, auth, body }
 let limitedHits = 0;
 let visionHits = 0;
+let truncatedHits = 0;
 let fivexxHits = 0;
 
 const mock = createServer((req, res) => {
@@ -92,6 +93,33 @@ const mock = createServer((req, res) => {
     };
     if (req.url === "/v1/chat/completions" && body.model === "mock-tps") {
       return streamTokens(24, 40, { prompt_tokens: 100, completion_tokens: 24, total_tokens: 124, prompt_tokens_details: { cached_tokens: 40 } });
+    }
+    // Truncated stream: text frames, then the socket closes with NO finish_reason
+    // and NO [DONE]. That is what OpenCode fails as "Chat stream ended without
+    // finish_reason". Succeeds on the 3rd attempt so the retry path is exercised.
+    if (req.url === "/v1/chat/completions" && body.model === "mock-truncated") {
+      truncatedHits += 1;
+      if (truncatedHits < 3) {
+        res.writeHead(200, { "content-type": "text/event-stream" });
+        res.write(`data: ${JSON.stringify({ choices: [{ index: 0, delta: { content: "partial" } }] })}\n\n`);
+        res.end(); // abrupt end
+        return;
+      }
+      res.writeHead(200, { "content-type": "text/event-stream" });
+      res.write(`data: ${JSON.stringify({ choices: [{ index: 0, delta: { content: "complete reply" } }] })}\n\n`);
+      res.write(`data: ${JSON.stringify({ choices: [{ index: 0, delta: {}, finish_reason: "stop" }] })}\n\n`);
+      res.write("data: [DONE]\n\n");
+      res.end();
+      return;
+    }
+    // Clean, complete stream whose exact bytes must reach the client untouched.
+    if (req.url === "/v1/chat/completions" && body.model === "mock-clean") {
+      res.writeHead(200, { "content-type": "text/event-stream" });
+      res.write('data: {"choices":[{"index":0,"delta":{"content":"ok"}}]}\n\n');
+      res.write('data: {"choices":[{"index":0,"delta":{},"finish_reason":"stop"}]}\n\n');
+      res.write("data: [DONE]\n\n");
+      res.end();
+      return;
     }
     if (req.url === "/v1/chat/completions" && body.model === "mock-short") {
       return streamTokens(6, 100, { prompt_tokens: 10, completion_tokens: 6, total_tokens: 16 });
@@ -919,10 +947,46 @@ log("\ntok/s, ttft and cached share");
   ok("requests and tokens still count for the excluded replies", short.requests >= 1 && burst.output >= 24, JSON.stringify({ s: short.requests, bo: burst.output }));
 }
 
+// ---------- stream integrity (buffer, verify, replay) ----------
+// A 200 stream that ends without finish_reason/[DONE] used to pass straight
+// through and OpenCode failed the turn ("Chat stream ended without finish_reason").
+log("\ntruncated stream: replayed silently until it completes");
+{
+  const before = seen.length;
+  const r = await fetch(`${base}/v1/chat/completions`, {
+    method: "POST",
+    headers: { authorization: "Bearer test-key", "content-type": "application/json" },
+    body: JSON.stringify({ model: "mock-truncated", stream: true, messages: [{ role: "user", content: "hi" }] }),
+  });
+  const text = await r.text();
+  ok("client got 200", r.status === 200, String(r.status));
+  ok("client only ever sees the complete reply", text.includes("complete reply") && !text.includes("partial"), text.slice(0, 100));
+  ok("the reply carries a finish_reason and [DONE]", /"finish_reason":"stop"/.test(text) && text.includes("[DONE]"), "");
+  const calls = seen.slice(before).filter((c) => c.body.model === "mock-truncated");
+  ok("upstream was replayed until it succeeded", calls.length === 3, `${calls.length} attempts`);
+}
+
+log("\nclean stream: passed through byte-identical, no replay");
+{
+  const before = seen.length;
+  const r = await fetch(`${base}/v1/chat/completions`, {
+    method: "POST",
+    headers: { authorization: "Bearer test-key", "content-type": "application/json" },
+    body: JSON.stringify({ model: "mock-clean", stream: true, messages: [{ role: "user", content: "hi" }] }),
+  });
+  const text = await r.text();
+  ok("status and content-type preserved", r.status === 200 && String(r.headers.get("content-type")).includes("event-stream"), String(r.headers.get("content-type")));
+  ok("the exact SSE frames arrive unchanged",
+    text === 'data: {"choices":[{"index":0,"delta":{"content":"ok"}}]}\n\n' +
+             'data: {"choices":[{"index":0,"delta":{},"finish_reason":"stop"}]}\n\n' +
+             "data: [DONE]\n\n", JSON.stringify(text));
+  const calls = seen.slice(before).filter((c) => c.body.model === "mock-clean");
+  ok("a clean stream is sent exactly once", calls.length === 1, `${calls.length} attempts`);
+}
+
 proxy.kill();
 try { fs.unlinkSync(KEYS_FILE); } catch {}
 
-// ---------- account-wide scope (WaveAI's real metering) ----------
 // The suite above runs with WAVE_PROXY_LIMIT_SCOPE=model because the mock upstream
 // meters each model separately. WaveAI does not: one 20/min window covers every
 // model, which is what this second proxy checks.

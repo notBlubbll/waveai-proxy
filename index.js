@@ -193,6 +193,11 @@ function recordCost(r) {
 const MAX_429_RETRIES = 6;
 // Retries for transient 5xx (502/503/504/520/522/524) before giving up.
 const MAX_5XX_RETRIES = 5;
+// Replays of a 200 stream that ended without finish_reason/[DONE]. The gateway
+// drops streams mid-turn often enough that OpenCode's "Chat stream ended without
+// finish_reason" was a regular turn-killer; the body is unchanged, so a replay
+// is safe, and 8 short-backoff attempts ride out a flaky stretch.
+const MAX_STREAM_RETRIES = Number(process.env.WAVE_PROXY_STREAM_RETRIES) || 8;
 // Wall-clock ceiling for 429 waits on a single request.
 const RATE_LIMIT_BUDGET_MS = Number(process.env.WAVE_PROXY_RL_BUDGET_MS) || 10 * 60 * 1000;
 // Never trust a retry-after beyond this; a stuck upstream must not park a turn.
@@ -1054,8 +1059,10 @@ function keysReport() {
     const slot = sessionKeyPins.get(id) || 0;
     // How much of the key's request cap on this model the session itself used in
     // the current window, next to what every session on that key used together.
+    // With no key pool every session runs on the implicit key 0, whose limiters
+    // are keyed without a slot prefix - so look the model up even when slot is 0.
     let limit = null;
-    const lim = slot && a.model ? limiterFor(a.model, slot) : null;
+    const lim = a.model ? limiterFor(a.model, slot) : null;
     if (lim && (lim.max > 0 || lim.tokenMax > 0)) {
       const snap = lim.snapshot(now);
       // A session can run on different models. Each slot records the model it was
@@ -1879,8 +1886,11 @@ async function handle(req, res) {
     const reqJson = isChat && VISION_ENABLED ? readRequest(body).json : null;
     let imageFallback = !!reqJson && model !== VISION_MODEL && collectImageParts(reqJson).length > 0;
 
-    const maxAttempts = MAX_429_RETRIES + 2;
+    // Enough attempts for every retry class to run to its own budget: 429s,
+    // 5xx, image fallback and stream replays each draw from this pool.
+    const maxAttempts = MAX_429_RETRIES + MAX_STREAM_RETRIES + MAX_5XX_RETRIES;
     let serverAttempts = 0;
+    let streamRetries = 0;   // truncated/in-band-error streams: more generous than 5xx
     const budgetStart = Date.now();
     for (let attempt = 1; attempt <= maxAttempts; attempt++) {
       const result = await forward(req, res, url, body, model, isChat, {
@@ -1902,6 +1912,26 @@ async function handle(req, res) {
         imageFallback = false;
         log(`upstream rejected an image request for ${model} (${result.status}); retrying with captions :: ${String(result.text).replace(/\s+/g, " ").slice(0, 160)}`);
         body = await visionHandoff(body, model, req.headers.authorization, true, keySlot);
+        continue;
+      }
+      if (result.streamTruncated) {
+        // A 200 stream that ended without finish_reason/[DONE]. OpenCode fails
+        // the whole turn on that ("Chat stream ended without finish_reason"), and
+        // the gateway drops streams often enough that a few silent replays are
+        // cheaper than a failed turn. Short constant backoff: the cause is a
+        // dropped connection, not a saturated model.
+        streamRetries += 1;
+        PROXY_STATE.retriesStream = (PROXY_STATE.retriesStream || 0) + 1;
+        noteSessionRetry(sessionId, 502, model);
+        if (streamRetries > MAX_STREAM_RETRIES || Date.now() - budgetStart > RATE_LIMIT_BUDGET_MS) {
+          log(`stream for ${model} still truncated after ${streamRetries - 1} replays; forwarding the last bytes`);
+          clearSessionRetry(sessionId);
+          res.writeHead(200, { "content-type": "text/event-stream" });
+          return res.end(result.text || "");
+        }
+        const wait = Math.min(400 * streamRetries, 2000);
+        log(`truncated stream for ${model}; replaying in ${wait}ms (attempt ${streamRetries}/${MAX_STREAM_RETRIES})`);
+        await sleep(wait);
         continue;
       }
       if (result.serverError) {
@@ -2011,29 +2041,6 @@ function forward(req, res, url, body, model, isChat, opts = {}) {
             if (/"(reasoning|reasoning_content)"\s*:\s*"[^"]/.test(text)) sawReasoning = true;
           }
         }
-        // First chunk of a 200 SSE stream: check for an error frame before the
-        // client sees anything. Both error frames and real chunks can share the
-        // chunk, so an error only blocks when no real content is beside it.
-        if (sse && !holdDone && held === null) {
-          held = c;
-          const looksError = /"error"\s*:/.test(text) && !/"choices"/.test(text) && !/"(content|reasoning|reasoning_content|text)"\s*:\s*"/.test(text);
-          if (looksError) {
-            holdDone = true; // nothing goes to the client from this stream
-            const errText = text.replace(/\s+/g, " ").slice(0, 400);
-            log(`res 200 (stream error) model=${model || "-"} :: ${errText}`);
-            if (!res.headersSent) {
-              if (isChat && opts.retry5xx) return finish({ serverError: true, status: 502, headers: rawRes.headers, text: errText });
-              res.writeHead(502, { "content-type": "text/plain" });
-              res.end(`waveai-proxy: upstream stream error: ${errText}\n`);
-              return finish({ done: true });
-            }
-            try { res.end(); } catch {}
-            return finish({ done: true });
-          }
-          releaseHeld();
-          return;
-        }
-        if (sse && !holdDone) return; // still holding; more data waits for the first-chunk decision
       });
       const hdrs = { ...rawRes.headers, ...(opts.headers || {}) };
       delete hdrs["transfer-encoding"];
@@ -2043,21 +2050,10 @@ function forward(req, res, url, body, model, isChat, opts = {}) {
 
       // A 200 SSE stream can still carry an error frame as its first data line
       // (e.g. `data: {"error":{"code":"upstream_rejected_request",...}}`): the
-      // provider failed after the HTTP status was already 200. Buffer the first
-      // chunk and check before anything reaches the client, so the turn can be
-      // retried instead of failing with "Provider returned error".
+      // provider failed after the HTTP status was already 200. Nothing reaches the
+      // client until the whole stream is buffered and verified (see below), so
+      // such a turn is retried instead of failing with "Provider returned error".
       const sse = status === 200 && String(hdrs["content-type"] || "").includes("event-stream");
-      let held = null; // first chunk, kept until we know it is not an error
-      let holdDone = false; // held chunk released to the client (or consumed)
-
-      const releaseHeld = () => {
-        if (holdDone || held === null) return;
-        holdDone = true;
-        res.writeHead(status, hdrs);
-        res.write(held);
-        held = null;
-        upRes.pipe(res); // only the remaining chunks are piped
-      };
 
       if (status !== 200) {
         // Always leave a trace of a non-2xx: this is what makes a failed turn
@@ -2096,9 +2092,50 @@ function forward(req, res, url, body, model, isChat, opts = {}) {
 
       log(`res ${status} model=${model || "-"} ct=${hdrs["content-type"] || "-"}`);
       if (sse) {
-        // SSE: release held first chunk at end if the error check never ran
-        upRes.on("end", () => { releaseHeld(); finish({ done: true, status, bytes: respBytes, tail, timing: timing2() }); });
-        upRes.on("error", () => { try { res.end(); } catch {} finish({ done: true, status, bytes: respBytes, tail, timing: timing2() }); });
+        // Buffer the whole 200 SSE stream before any of it reaches the client, so a
+        // stream that dies without a finish_reason can be retried transparently.
+        // OpenCode reports that as "provider.invalid-output: Chat stream ended
+        // without finish_reason" and fails the turn; the gateway does it often
+        // enough (dropped keep-alives, upstream resets) that it is worth a few
+        // retries. Streaming resumes as a single write once the stream is known
+        // to be complete, so latency is the stream's own duration.
+        const chunks = [];
+        upRes.on("data", (c) => chunks.push(c));
+        const verifyAndSend = () => {
+          const full = Buffer.concat(chunks);
+          const text = full.toString("utf8");
+          // In-band error frame (the provider failed after a 200): retry it like
+          // any other transient failure instead of forwarding the error as a
+          // successful-looking stream.
+          const looksError = /"error"\s*:/.test(text) && !/"choices"/.test(text) &&
+            !/"(content|reasoning|reasoning_content|text)"\s*:\s*"/.test(text);
+          if (looksError && isChat && opts.retry5xx) {
+            const errText = text.replace(/\s+/g, " ").slice(0, 400);
+            log(`res 200 (stream error) model=${model || "-"} :: ${errText}; retrying`);
+            return finish({ serverError: true, status: 502, headers: rawRes.headers, text: errText });
+          }
+          const fin = extractFinish(hdrs["content-type"], text);
+          const sawDone = /(^|\n)data:\s*\[DONE\]/.test(text);
+          // Clean end: a finish_reason AND [DONE]. Anything else is a truncated
+          // stream, which the caller can replay because nothing was sent yet.
+          if (isChat && opts.retry5xx && (!fin || !sawDone)) {
+            log(`res 200 (truncated stream) model=${model || "-"} finish=${fin || "-"} done=${sawDone} bytes=${full.length}; retrying`);
+            return finish({ streamTruncated: true, status: 502, headers: rawRes.headers, text,
+              finish: fin || null, sawDone });
+          }
+          res.writeHead(status, hdrs);
+          res.end(full);
+          finish({ done: true, status, bytes: respBytes, tail, timing: timing2() });
+        };
+        upRes.on("end", verifyAndSend);
+        upRes.on("error", (err) => {
+          log(`upstream stream error model=${model || "-"}: ${err?.message || err}`);
+          if (isChat && opts.retry5xx && !res.headersSent) {
+            return finish({ serverError: true, status: 502, headers: rawRes.headers, text: `upstream stream error: ${err?.message || err}` });
+          }
+          try { res.end(); } catch {}
+          finish({ done: true, status, bytes: respBytes, tail, timing: timing2() });
+        });
       } else {
         res.writeHead(status, hdrs);
         upRes.pipe(res);
