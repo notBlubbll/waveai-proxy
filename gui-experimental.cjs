@@ -352,7 +352,12 @@ function buildPanel(endpoint, refreshMs, headingText, getSessionId, getTitle) {
   // scrolls inside itself instead: min-content keeps every column legible and the
   // wrapper is the only horizontally scrolling element.
   table.style.cssText = "border-collapse:collapse;font-variant-numeric:tabular-nums;user-select:text;-webkit-user-select:text;width:max-content;min-width:100%";
-  root.appendChild(table);
+  // The model table is capped at half the viewport and scrolls inside this box,
+  // so the sections below it (sessions, ping, keys) stay reachable.
+  const tableBox = document.createElement("div");
+  tableBox.style.cssText = "max-height:50vh;overflow:auto";
+  tableBox.appendChild(table);
+  root.appendChild(tableBox);
 
   const footer = document.createElement("div");
   footer.style.cssText = "margin-top:auto;padding-top:6px;opacity:.5;font-size:11px";
