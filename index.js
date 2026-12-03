@@ -1118,14 +1118,14 @@ async function pingModels(models, fallbackAuth) {
 // text, and the request continues to the ORIGINAL model. Captions are cached by
 // image hash, so a screenshot resent on a later turn costs nothing.
 const VISION_MODEL_DEFAULT = "zhipu/glm-5.3-flash:turbo";
-// Image support was verified model by model against the live gateway (real 8x8
-// PNG, "what colour is this?"): every model reads pixels except
-// `qwen/qwen3.8-27b`, which answers 400 "could not process the provided image
-// input". That one gets its images captioned before the request goes upstream, so
-// a session on it still sees the picture instead of failing a turn.
-// A rejected image request also falls back to captions automatically, so nothing
-// here is load-bearing for correctness, only for latency and rate budget.
-const VISION_TARGETS_DEFAULT = "qwen/qwen3.8-27b";
+// Models that are text-only in practice: they answer text requests fine but an
+// image request fails (503 "temporarily offline" for the image path, or 400
+// "could not process the provided image input"). Verified 2026-12-03 through the
+// proxy — glm-5.4 read the same PNG correctly in the same run, so this is per
+// model, not a bad request. Their images are captioned by VISION_MODEL before the
+// request goes upstream.
+const VISION_TARGETS_DEFAULT =
+  "amazon/ergo-1.0,openai/gpt-3.5-turbo,openai/gpt-oss-120b:turbo,zhipu/glm-5.2,zhipu/glm-5.3,qwen/qwen3.8-27b";
 const VISION_PROMPT_DEFAULT =
   "Describe this image in full detail for a text-only assistant that cannot see it. " +
   "Transcribe all text, code, UI labels, error messages, tables and diagrams exactly. " +
@@ -1830,7 +1830,7 @@ async function handle(req, res) {
       }
       if (result.visionFallback) {
         imageFallback = false;
-        log(`upstream rejected an image request for ${model} (400); retrying with captions :: ${String(result.text).replace(/\s+/g, " ").slice(0, 160)}`);
+        log(`upstream rejected an image request for ${model} (${result.status}); retrying with captions :: ${String(result.text).replace(/\s+/g, " ").slice(0, 160)}`);
         body = await visionHandoff(body, model, req.headers.authorization, true, keySlot);
         continue;
       }
@@ -2001,11 +2001,16 @@ function forward(req, res, url, body, model, isChat, opts = {}) {
             const text = Buffer.concat(chunks).toString("utf8");
             log(`res ${status} model=${model || "-"} :: ${text.replace(/\s+/g, " ").slice(0, 400)}`);
             if (status === 429 && isChat && model) return finish({ retry: true, status, headers: rawRes.headers, text });
-            // Transient 5xx: let the caller retry the same body.
-            if (status >= 500 && isChat && opts.retry5xx) return finish({ serverError: true, status, headers: rawRes.headers, text });
             // The upstream refused a request that carries images: let the caller
             // retry once with the images captioned instead of failing the turn.
-            if (status === 400 && opts.imageFallback) return finish({ visionFallback: true, status, text });
+            // WaveAI rejects images on text-only models with 503 "temporarily
+            // offline" (not 400), so every non-auth, non-rate-limit failure on an
+            // image-bearing request is offered to the caption path first.
+            if (opts.imageFallback && isChat && status !== 429 && status !== 401 && status !== 403) {
+              return finish({ visionFallback: true, status, text });
+            }
+            // Transient 5xx: let the caller retry the same body.
+            if (status >= 500 && isChat && opts.retry5xx) return finish({ serverError: true, status, headers: rawRes.headers, text });
             res.writeHead(status, hdrs);
             res.end(text);
             finish({ done: true });
