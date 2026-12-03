@@ -462,7 +462,7 @@ function buildPanel(endpoint, refreshMs, headingText, getSessionId, getTitle) {
   pingBox.appendChild(pingRow);
 
   const pingOut = document.createElement("div");
-  pingOut.style.cssText = "overflow:auto;font-variant-numeric:tabular-nums";
+  pingOut.style.cssText = "overflow:auto;font-variant-numeric:tabular-nums;max-height:50vh";
   pingBox.appendChild(pingOut);
   root.appendChild(pingBox);
 
