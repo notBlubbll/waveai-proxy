@@ -48,6 +48,7 @@ const UPSTREAM_DEFAULT = "https://api.usewave.ai/v1";
 const LISTEN_HOST = "127.0.0.1";
 const PORT_DEFAULT = 17336;
 const LOG_MAX_BYTES = 2 * 1024 * 1024;
+const USER_AGENT = process.env.WAVE_PROXY_USER_AGENT || "waveai-proxy/1.0";
 
 const UPSTREAM = (() => {
   try { return new URL(process.env.WAVE_PROXY_UPSTREAM || UPSTREAM_DEFAULT); }
@@ -1389,16 +1390,30 @@ function readBody(req) {
   });
 }
 
+// The gateway answers 503 "temporarily offline for maintenance" for a model it has
+// withdrawn. That is deterministic, not a transient blip, so retrying it only
+// burns the account's shared request window (each attempt is a real upstream call)
+// and delays the client. Treated like a refused body: forward it immediately.
+function modelOffline(text) {
+  const t = String(text || "");
+  return /temporarily offline/i.test(t) || /maintenance/i.test(t);
+}
+
 function buildForwardHeaders(inbound, bodyLength) {
   const out = {};
   for (const [k, v] of Object.entries(inbound)) {
     const key = k.toLowerCase();
-    if (["host", "connection", "content-length", "transfer-encoding", "accept-encoding"].includes(key)) continue;
+    if (["host", "connection", "content-length", "transfer-encoding", "accept-encoding", "user-agent"].includes(key)) continue;
     if (key.startsWith("x-wave-")) continue; // local control headers
     out[k] = v;
   }
   out["content-length"] = String(bodyLength);
   out["accept-encoding"] = "identity"; // plain replies; decoderFor() covers the rest
+  // WaveAI's edge (Cloudflare) rejects requests whose User-Agent it dislikes —
+  // python-urllib gets "403 error code: 1010" — and the proxy is the HTTP client
+  // here, so it always presents its own UA rather than forwarding the caller's.
+  // Nothing upstream keys off the UA, so overriding is safe.
+  out["user-agent"] = USER_AGENT;
   return out;
 }
 
@@ -1828,9 +1843,13 @@ async function handle(req, res) {
         const attemptNo = (serverAttempts += 1);
         PROXY_STATE.retries5xx = (PROXY_STATE.retries5xx || 0) + 1;
         noteSessionRetry(sessionId, result.status, model);
-        const refused = result.text?.includes("upstream_rejected_request") || result.text?.includes("Provider returned error");
+        const refused = modelOffline(result.text) ||
+          result.text?.includes("upstream_rejected_request") ||
+          result.text?.includes("Provider returned error");
         if (attemptNo > MAX_5XX_RETRIES || refused || Date.now() - budgetStart > RATE_LIMIT_BUDGET_MS) {
-          log(`upstream ${result.status} for ${model} after ${attemptNo - 1} retries${refused ? " (provider refused the body)" : ""}; forwarding it (${body.length} bytes)`);
+          log(`upstream ${result.status} for ${model} after ${attemptNo - 1} retries` +
+            `${modelOffline(result.text) ? " (model offline for maintenance)" : refused ? " (provider refused the body)" : ""}` +
+            `; forwarding it (${body.length} bytes)`);
           clearSessionRetry(sessionId);
           return sendJson(res, result.status, result.text);
         }
