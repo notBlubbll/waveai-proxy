@@ -116,8 +116,13 @@ windows); the big-context families get 1M, the small and mid ones 262k or 131k.
   for the small ones, 16k for `gpt-3.5-turbo`. They only drive compaction
   trimming; each model's real ceiling wins.
 
-> **Costs** in `/usage` and the panel are estimates using OpenCode's published
-> token rates. They are not what this gateway bills (it currently bills nothing).
+> **Costs** in `/usage` and the panel are reference prices from
+> [models.dev](https://models.dev) (USD per 1M tokens, resolved 2026-12-03, source
+> per row in `PRICING_SOURCES` in `index.js`). WaveAI publishes no prices and
+> currently bills nothing, so the numbers are what the same weights would cost at
+> their upstream: a `$0` cost column means a model with no catalog price, and the
+> totals move the moment WaveAI starts billing if the rates match. Override any row
+> with `WAVE_PROXY_PRICING="model=in/out/cached,..."`.
 
 Everything in the table is overridable by the env vars below.
 
