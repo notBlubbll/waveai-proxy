@@ -1,8 +1,13 @@
 // test/speed-test.mjs — end-to-end decode speed for every model WaveAI lists.
-// Requires WAVE_API_KEY. Hits the gateway directly (not the proxy) so the
-// numbers describe the models, not the pacer.
+// Requires WAVE_API_KEY.
 //
-//   WAVE_API_KEY=... node test/speed-test.mjs [--models a,b] [--tokens 800]
+//   WAVE_API_KEY=... node test/speed-test.mjs [--models a,b] [--tokens 800] [--direct]
+//
+// Goes through the local proxy by default, so it is paced by the same account-wide
+// window as real traffic and never trips the gateway's 429. `--direct` bypasses
+// the proxy to measure the raw gateway (use it only when nothing else shares the
+// key, e.g. OpenCode is closed) — it was the default, until three probes at once
+// burned the shared 20/min window and every call 429'd.
 //
 // Method: one streamed request per model with a ~12k-token filler prompt and an
 // instruction that forces a long answer. The rate is end-to-end wall clock from
@@ -13,7 +18,11 @@
 // never tripped.
 
 const KEY = process.env.WAVE_API_KEY;
-const BASE = process.env.WAVE_PROXY_UPSTREAM || "https://api.usewave.ai/v1";
+const DIRECT = process.argv.includes("--direct");
+const BASE = DIRECT
+  ? (process.env.WAVE_PROXY_UPSTREAM || "https://api.usewave.ai/v1")
+  : (process.env.WAVE_PROXY_URL || "http://127.0.0.1:17336") + "/v1";
+if (DIRECT) console.log("(direct mode: bypassing the proxy — nothing else may use this key right now)");
 const arg = (n, d) => {
   const i = process.argv.indexOf(`--${n}`);
   return i > -1 && process.argv[i + 1] ? process.argv[i + 1] : d;

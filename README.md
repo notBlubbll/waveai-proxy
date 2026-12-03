@@ -514,9 +514,16 @@ does reach it, the model itself is the problem.
 
 ```sh
 node test/run-tests.mjs                        # offline, mock upstream, fast
-WAVE_API_KEY=... node test/live-check.mjs     # real gateway, real quota
-WAVE_API_KEY=... node test/speed-test.mjs     # tok/s + TTFT per model
+WAVE_API_KEY=... node test/live-check.mjs     # real gateway, via the proxy
+WAVE_API_KEY=... node test/speed-test.mjs     # tok/s + TTFT per model, via the proxy
+WAVE_API_KEY=... node test/speed-test.mjs --direct   # raw gateway; ONLY when
+                                               # nothing else shares this key
 ```
+
+The 20/min window is account-wide, so every direct-to-gateway call eats the same
+budget the proxy is pacing. The speed test and live check therefore go through the
+proxy by default; `--direct` exists for measuring raw model speed and 429s the
+account if anything else is using the key concurrently.
 
 139 offline assertions cover passthrough and streaming, `/v1` path handling,
 request pacing past a 2-per-second window, token budgets, per-model window
