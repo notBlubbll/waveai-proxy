@@ -1179,7 +1179,7 @@ module.exports = {
           // Both WaveAI providers feed this proxy pair: the direct one and the
           // paced one. fasfas sessions are someone else's pill.
           const provider = session.server.data.session.get(session.id)?.model?.providerID;
-          if (provider === "waveai" || provider === "wave-proxy") return timer.show(input);
+          if (provider === "waveai") return timer.show(input);
         },
       });
 
