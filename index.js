@@ -139,23 +139,12 @@ const PRICING_DEFAULT = {
   "zhipu/glm-5.4": { in: 1.19516, out: 4.18306, cached: 0.29879 },
 };
 
-// Models the gateway no longer lists. Kept only so requests already in the usage
-// log still get a cost; they are not offered, listed or limited. To bring one
-// back, move it into PRICING_DEFAULT and restore its limits above. These ids are
-// the previous gateway's; the lookup is by model id, so they only match history
-// that was recorded under those names.
-const RETIRED_PRICING = {
-  "qwen3.8-27b": { in: 0.15, out: 0.47, cached: 0.016 },
-  "sonnet-5.5": { in: 2.00, out: 10.00, cached: 0.10 },
-  "deepseek-v4.1-flash": { in: 0.15, out: 0.60, cached: 0.003 },
-  "deepseek-v4.1-flash-1017": { in: 0.15, out: 0.60, cached: 0.003 },
-  "haiku-5.5": { in: 0.10, out: 0.50, cached: 0.01 },
-  "kimi-k3.1-pro": { in: 2.00, out: 10.00, cached: 0.20 },
-  "mai-image-2.6-flash": { in: 0, out: 0, cached: 0 },
-  "mai-image-2.6": { in: 0, out: 0, cached: 0 },
-  "mai-image-2.7-flash": { in: 0, out: 0, cached: 0 },
-  "mai-image-2.7": { in: 0, out: 0, cached: 0 },
-};
+// WaveAI model ids the gateway no longer lists. Kept only so requests already in
+// the usage log still get a cost; they are not offered, listed or limited. When a
+// model is retired: move its rates here from PRICING_DEFAULT, drop its
+// CONTEXT_WINDOWS row, remove it from the provider config, and add a row to the
+// README's "Deprecated ids" table with the date and the reason.
+const RETIRED_PRICING = {};
 
 function parsePricing(src) {
   const out = {};

@@ -149,31 +149,16 @@ Everything in the table is overridable by the env vars below.
 
 ### Deprecated ids
 
-Model ids from the previous gateway (fasfas). They are not offered, limited or
-listed in the panel, and they are not in `opencode.waveai.json`. They are kept
-here, with their last known settings, because a usage log imported from that
-gateway still refers to them; the proxy prices those historical rows and the
-panel hides them.
+WaveAI model ids the gateway no longer serves. They are not offered, limited or
+listed in the panel, and they are not in `opencode.waveai.json`. When one is
+retired: remove it from `PRICING_DEFAULT` (move its rates into `RETIRED_PRICING`
+so history keeps a cost), delete its `CONTEXT_WINDOWS` row, drop it from the
+provider config, and add a row here with the date and the reason.
 
 | Model | Context | Output | Image | Req/min | Tok/min | Status | Retired | Why |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| `qwen3.8-27b` | 1,000,000 | 65,536 | ✅ native | 20 | 3,000,000 | removed | 2026-11-16 | gone from `/v1/models`; calls return `404` |
-| `sonnet-5.5` | 1,000,000 | 65,536 | ? native | 6 | 1,000,000 | removed | 2026-11-17 | gone from `/v1/models`; calls return `404` |
-| `opus-5.5` (Claude Opus 5.5) | not recorded | not recorded | ? native | 100 | 5,000,000 | archived | 2026-11-19 | not on the gateway list; limits from the dashboard |
-| `gemini-4hy` (Gemini 4 Hydrogen) | 1,000,000 | 65,536 | not tested | 20 | 3,000,000 | removed | 2026-11-16 | listed briefly; upstream rejected every call, then it left `/v1/models` |
-| `deepseek-v4.1-flash` | 1,048,576 | 65,536 | not tested | 50 | 5,000,000 | removed | 2026-11-29 | replaced by `deepseek-v4.1-flash-1017` |
-| `haiku-5.5` | 1,000,000 | 65,536 | ✅ native | 30 | 1,000,000 | removed | 2026-11-29 | gone from `/v1/models` |
-| `kimi-k3.1-pro` | 1,048,576 | 65,536 | not tested | 20 | 2,000,000 | removed | 2026-11-29 | gone from `/v1/models` |
-| `mai-image-2.7-flash` | 4,096 | 4,096 | image out | none | none | removed | 2026-11-29 | image generation; gone from `/v1/models` |
-| `mai-image-2.7` | 4,096 | 4,096 | image out | none | none | removed | 2026-11-29 | image generation; gone from `/v1/models` |
+| — | | | | | | | | none retired yet |
 
-- Retired models are not in either config and are not offered or limited. Their
-  old config entries are in `git log` if one returns.
-- Requests a retired model already served stay in the usage history with their
-  cost (the proxy keeps their price internally), but the panel shows no row for it.
-- To restore one: add its limits to `WAVE_PROXY_LIMITS` / `WAVE_PROXY_TOKEN_LIMITS`
-  and its rates to `PRICING_DEFAULT` in `index.js`, then re-add the model to the
-  provider config.
 
 ### How the limits were confirmed
 

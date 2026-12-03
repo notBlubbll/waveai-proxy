@@ -236,7 +236,7 @@ function buildPanel(endpoint, refreshMs, headingText, getSessionId, getTitle) {
 
   const heading = document.createElement("div");
   heading.textContent = headingText || "Usage";
-  heading.style.cssText = "font-weight:650;font-size:13px;margin-right:auto;letter-spacing:.01em";
+  heading.style.cssText = "font-weight:650;font-size:13px;margin-right:auto;letter-spacing:.01em;white-space:nowrap";
   head.appendChild(heading);
 
   let win = "24u";
@@ -347,7 +347,11 @@ function buildPanel(endpoint, refreshMs, headingText, getSessionId, getTitle) {
 
   // ---- table --------------------------------------------------------------
   const table = document.createElement("table");
-  table.style.cssText = "width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums;user-select:text;-webkit-user-select:text";
+  // The side region is narrow. A nowrap 10-column table used to overflow it, which
+  // pushed the header row (title, window buttons) off-screen. The table now
+  // scrolls inside itself instead: min-content keeps every column legible and the
+  // wrapper is the only horizontally scrolling element.
+  table.style.cssText = "border-collapse:collapse;font-variant-numeric:tabular-nums;user-select:text;-webkit-user-select:text;width:max-content;min-width:100%";
   root.appendChild(table);
 
   const footer = document.createElement("div");
@@ -1116,7 +1120,7 @@ function buildPanel(endpoint, refreshMs, headingText, getSessionId, getTitle) {
 
 module.exports = {
   default: Plugin.define({
-    i18n: { en: { title: "WaveAI usage", heading: "Usage" } },
+    i18n: { en: { title: "WaveAI usage", heading: "WaveAI usage" } },
     setup(ctx) {
       const endpoint = (ctx.options && ctx.options.usageEndpoint) || "http://127.0.0.1:17336/usage";
       const refreshMs = Math.max(1000, Number(ctx.options && ctx.options.refreshMs) || 5000);
