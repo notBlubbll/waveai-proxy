@@ -74,20 +74,41 @@ windows); the big-context families get 1M, the small and mid ones 262k or 131k.
 > exhausts every other model too. A second key is a second window, which is the
 > only way to get more headroom.
 
-- **Speed ranking (2026-12-03, end-to-end, ~12k-token prompt, send to last text
-  frame so reasoning and TTFT count), tok/s:** gpt-oss-120b:turbo 500.9,
-  deepseek-v4.1-flash-1017:cocaine 297.5, glm-5.3 259.8, glm-5.4 229.3,
-  minimax-m3.1-flash 190.9, inkling-2-small 180.5, ergo-1.0 150.2, hy4-flash 138.5,
-  glm-5.3-flash:turbo 135.8, step-5-preview 134.5, claude-haiku-5.5 129.0,
-  glm-5.2 111.5, kimi-k3 98.7, mimo-v2.6-pro 91.7, mimo-v2.6-flash 75.0,
-  qwen3.8-flash-next 73.7, kimi-k2.6 69.1, kimi-k2.5 68.0,
-  qwen3.8-27b-uncensored 67.3, kimi-k2.7-code 64.6, gpt-3.5-turbo 62.6,
-  claude-opus-5.5 62.5, deepseek-v4.1-flash-1017-uncensored 56.8,
-  deepseek-v4.1-flash-1017 55.3, gpt-6.2-astra 52.4, glm-5.3-flash 50.7,
-  glm-5.3-flash-uncensored 48.0, qwen3.8-27b 9.7. `deepseek-v4-flash-0731` never
-  produced a token (see below). Reproduce with `node test/speed-test.mjs`.
+- **Speed ranking (2026-12-03, definitive: 29 models x 3 runs, median of end-to-end
+  wall clock from send to last text frame ? TTFT and reasoning tokens included ?
+  ~12k-token prompt, 800 max output tokens). Fastest model:
+  openai/gpt-oss-120b:turbo at 424.9 tok/s.** Full order, tok/s:
+  gpt-oss-120b:turbo 424.9 ? glm-5.3 251.7 ? glm-5.4 225.1 ? glm-5.3-flash:turbo
+  196.6 ? glm-5.2 154.0 ? claude-haiku-5.5 146.0 ? hy4-flash 143.6 ?
+  minimax-m3.1-flash 136.8 ? deepseek-v4.1-flash-1017:cocaine 135.0 ?
+  step-5-preview 134.6 ? ergo-1.0 132.6 ? inkling-2-small 121.5 ? kimi-k3 85.0 ?
+  glm-5.3-flash-uncensored 75.1 ? claude-opus-5.5 66.7 ? kimi-k2.6 61.1 ?
+  qwen3.8-27b-uncensored 60.8 ? mimo-v2.6-pro 60.0 ? gpt-3.5-turbo 59.1 ?
+  kimi-k2.5 56.1 ? gpt-6.2-astra 56.1 ? kimi-k2.7-code 48.9 ? glm-5.3-flash 48.3 ?
+  qwen3.8-flash-next 46.3 ? deepseek-v4.1-flash-1017 40.1 ?
+  deepseek-v4.1-flash-1017-uncensored 36.1 ? mimo-v2.6-flash 13.1 ?
+  qwen3.8-27b 9.1. `deepseek-v4-flash-0731` produced no tokens at all (broken
+  upstream, see below). Reproduce with `node test/speed-test.mjs --repeat 3`.
+  - The `turbo` variants earn their name: glm-5.3-flash:turbo is 4x the base
+    flash (196.6 vs 48.3) with the best TTFT of the GLM family (849ms vs 3212ms).
+  - Cheapest fast pair: glm-5.3-flash:turbo ($0.12/$0.42 per Mtok) at ~197 tok/s;
+    most expensive is gpt-6.2-astra ($8/$40) and also one of the slowest (56.1).
+  - mimo-v2.6-flash (13.1) and qwen3.8-27b (9.1) are unusable for interactive
+    turns; qwen3.8-27b is also the model that cannot read images.
+
+- **Image matrix (2026-12-03, real 8x8 PNG, "what colour is this?"):** 22 of 29
+  answered with the colour ? every GLM, DeepSeek 4.1, Kimi, MiniMax, Claude,
+  `gpt-6.2-astra`, `hy4-flash`, `inkling-2-small`, `ergo`-class routers' models,
+  `mimo` and `step-5-preview`. `qwen/qwen3.8-27b` refuses images (`400 could not
+  process the provided image input`) and is captioned via
+  `WAVE_PROXY_VISION_TARGETS`. Five models could not be verified because the
+  gateway served them `503 temporarily offline for maintenance` on every attempt
+  across an hour (`amazon/ergo-1.0`, `openai/gpt-3.5-turbo`,
+  `openai/gpt-oss-120b:turbo`, `zhipu/glm-5.2`, `zhipu/glm-5.3`) ? they stay
+  declared text-only until a green window; a rejected image is still retried with
+  captions automatically, so nothing fails a turn.
 - **Verified against the live gateway (2026-12-03).** All 29 models are listed by
-  `GET /v1/models` and were exercised with a real streamed request. One,
+  `GET /v1/models` and were exercised with real streamed requests. One,
   `deepseek/deepseek-v4-flash-0731`, accepts the request with `200` and then kills
   the stream before the first token with `upstream_error: The model interrupted
   the stream before completion`; the other 28 answer. Model ids are the gateway's
