@@ -81,6 +81,41 @@ const MODEL_NAMES = {
   "zhipu/glm-5.2": "GLM 5.2",
 };
 const displayModel = (id) => MODEL_NAMES[id] || String(id || "");
+
+// Context windows per model id, mirroring index.js (CONTEXT_WINDOWS). The gateway
+// publishes none of these; the values are estimates that only drive compaction
+// trimming upstream. Shown in the model cell's tooltip.
+const CONTEXT_WINDOWS = {
+  "amazon/ergo-1.0": 1048576,
+  "anthropic/claude-haiku-5.5": 200000,
+  "anthropic/claude-opus-5.5": 200000,
+  "deepseek/deepseek-v4-flash-0731": 1048576,
+  "deepseek/deepseek-v4.1-flash-1017": 1048576,
+  "deepseek/deepseek-v4.1-flash-1017:cocaine": 1048576,
+  "deepseek/deepseek-v4.1-flash-1017-uncensored": 1048576,
+  "minimax/minimax-m3.1-flash": 262144,
+  "moonshotai/kimi-k2.5": 262144,
+  "moonshotai/kimi-k2.6": 262144,
+  "moonshotai/kimi-k2.7-code": 262144,
+  "moonshotai/kimi-k3": 262144,
+  "openai/gpt-3.5-turbo": 16385,
+  "openai/gpt-6.2-astra": 1048576,
+  "openai/gpt-oss-120b:turbo": 131072,
+  "qwen/qwen3.8-27b": 131072,
+  "qwen/qwen3.8-27b-uncensored": 131072,
+  "qwen/qwen3.8-flash-next": 131072,
+  "stepfun/step-5-preview": 131072,
+  "tencent/hy4-flash": 131072,
+  "thinkingmachines/inkling-2-small": 131072,
+  "xiaomi/mimo-v2.6-flash": 131072,
+  "xiaomi/mimo-v2.6-pro": 131072,
+  "zhipu/glm-5.2": 1048576,
+  "zhipu/glm-5.3": 1048576,
+  "zhipu/glm-5.3-flash": 1048576,
+  "zhipu/glm-5.3-flash:turbo": 1048576,
+  "zhipu/glm-5.3-flash-uncensored": 1048576,
+  "zhipu/glm-5.4": 1048576,
+};
 // Shown in place of a saved key. The real value is only fetched on Show.
 const KEY_MASK = "••••••••••••••••";
 const COLUMNS = [
@@ -937,13 +972,18 @@ function buildPanel(endpoint, refreshMs, headingText, getSessionId, getTitle) {
     const rows = Object.entries(models).sort((a, b) => (b[1].cost || 0) - (a[1].cost || 0) || (b[1].output || 0) - (a[1].output || 0));
     for (const [name, m] of rows) {
       const tr = document.createElement("tr");
-      // Model cell tooltip: the API id plus the rates used for the cost column.
+      // Model cell tooltip: the API id, the model's context window (estimates the
+      // gateway does not publish; 0/absent = unknown) and the rates used for the
+      // cost column.
       const p = (data.pricing || {})[name];
-      const priceTitle = p
-        ? [name, `input $${p.in}/Mtok · output $${p.out}/Mtok · cached $${p.cached}/Mtok`,
-           m.ttftMs || m.tpsN ? "" : null].filter(Boolean).join("\n")
-        : name;
-      tr.appendChild(slotCell(td(displayModel(name), "left", { model: true, title: priceTitle }), name));
+      const ctx = CONTEXT_WINDOWS[name];
+      const ctxLine = ctx ? `context ${ctx.toLocaleString()} tokens${ctx >= 1000000 ? " (1M)" : ""}` : null;
+      const priceLine = p
+        ? `input $${p.in}/Mtok · output $${p.out}/Mtok · cached $${p.cached}/Mtok`
+        : null;
+      const title = [name, ctxLine, priceLine, m.ttftMs || m.tpsN ? "" : null]
+        .filter(Boolean).join("\n");
+      tr.appendChild(slotCell(td(displayModel(name), "left", { model: true, title }), name));
       tr.appendChild(td(String(m.requests), "right"));
       tr.appendChild(td(fmt(m.input), "right"));
       tr.appendChild(td(fmt(m.output), "right"));
