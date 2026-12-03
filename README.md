@@ -40,34 +40,34 @@ windows); the big-context families get 1M, the small and mid ones 262k or 131k.
 
 | Model | Context | Output | Image | Tools | Req/min | Tok/min |
 | --- | --- | --- | --- | --- | --- | --- |
-| `amazon/ergo-1.0` | 1,048,576 | 65,536 | not tested | yes | 20 | 1,000,000 |
-| `anthropic/claude-haiku-5.5` | 200,000 | 32,768 | not tested | yes | 20 | 1,000,000 |
-| `anthropic/claude-opus-5.5` | 200,000 | 32,768 | not tested | yes | 20 | 1,000,000 |
-| `deepseek/deepseek-v4.1-flash-1017` | 1,048,576 | 65,536 | not tested | yes | 20 | 1,000,000 |
-| `deepseek/deepseek-v4.1-flash-1017:cocaine` | 1,048,576 | 65,536 | not tested | yes | 20 | 1,000,000 |
-| `deepseek/deepseek-v4.1-flash-1017-uncensored` | 1,048,576 | 65,536 | not tested | yes | 20 | 1,000,000 |
-| `deepseek/deepseek-v4-flash-0731` | 1,048,576 | 65,536 | not tested | yes | 20 | 1,000,000 |
-| `minimax/minimax-m3.1-flash` | 262,144 | 32,768 | not tested | yes | 20 | 1,000,000 |
-| `moonshotai/kimi-k3` | 262,144 | 32,768 | not tested | yes | 20 | 1,000,000 |
-| `moonshotai/kimi-k2.7-code` | 262,144 | 32,768 | not tested | yes | 20 | 1,000,000 |
-| `moonshotai/kimi-k2.6` | 262,144 | 32,768 | not tested | yes | 20 | 1,000,000 |
-| `moonshotai/kimi-k2.5` | 262,144 | 32,768 | not tested | yes | 20 | 1,000,000 |
-| `openai/gpt-oss-120b:turbo` | 131,072 | 32,768 | not tested | yes | 20 | 1,000,000 |
-| `openai/gpt-6.2-astra` | 1,048,576 | 65,536 | not tested | yes | 20 | 1,000,000 |
-| `qwen/qwen3.8-27b` | 131,072 | 32,768 | not tested | yes | 20 | 1,000,000 |
-| `qwen/qwen3.8-27b-uncensored` | 131,072 | 32,768 | not tested | yes | 20 | 1,000,000 |
-| `qwen/qwen3.8-flash-next` | 131,072 | 32,768 | not tested | yes | 20 | 1,000,000 |
-| `stepfun/step-5-preview` | 131,072 | 32,768 | not tested | yes | 20 | 1,000,000 |
-| `tencent/hy4-flash` | 131,072 | 32,768 | not tested | yes | 20 | 1,000,000 |
-| `thinkingmachines/inkling-2-small` | 131,072 | 32,768 | not tested | yes | 20 | 1,000,000 |
-| `xiaomi/mimo-v2.6-pro` | 131,072 | 32,768 | not tested | yes | 20 | 1,000,000 |
-| `xiaomi/mimo-v2.6-flash` | 131,072 | 32,768 | not tested | yes | 20 | 1,000,000 |
-| `zhipu/glm-5.4` | 1,048,576 | 65,536 | not tested | yes | 20 | 1,000,000 |
-| `zhipu/glm-5.3` | 1,048,576 | 65,536 | not tested | yes | 20 | 1,000,000 |
-| `zhipu/glm-5.3-flash` | 1,048,576 | 65,536 | ✅ native | yes | 20 | 1,000,000 |
-| `zhipu/glm-5.3-flash:turbo` | 1,048,576 | 65,536 | not tested | yes | 20 | 1,000,000 |
-| `zhipu/glm-5.3-flash-uncensored` | 1,048,576 | 65,536 | not tested | yes | 20 | 1,000,000 |
-| `zhipu/glm-5.2` | 1,048,576 | 65,536 | not tested | yes | 20 | 1,000,000 |
+| `amazon/ergo-1.0` | 1,048,576 | 65,536 | via captioning | yes | 20 | 1,000,000 |
+| `anthropic/claude-haiku-5.5` | 200,000 | 32,768 | native | yes | 20 | 1,000,000 |
+| `anthropic/claude-opus-5.5` | 200,000 | 32,768 | native | yes | 20 | 1,000,000 |
+| `deepseek/deepseek-v4.1-flash-1017` | 1,048,576 | 65,536 | native | yes | 20 | 1,000,000 |
+| `deepseek/deepseek-v4.1-flash-1017:cocaine` | 1,048,576 | 65,536 | native | yes | 20 | 1,000,000 |
+| `deepseek/deepseek-v4.1-flash-1017-uncensored` | 1,048,576 | 65,536 | native | yes | 20 | 1,000,000 |
+| `minimax/minimax-m3.1-flash` | 262,144 | 32,768 | native | yes | 20 | 1,000,000 |
+| `moonshotai/kimi-k3` | 262,144 | 32,768 | native | yes | 20 | 1,000,000 |
+| `moonshotai/kimi-k2.7-code` | 262,144 | 32,768 | native | yes | 20 | 1,000,000 |
+| `moonshotai/kimi-k2.6` | 262,144 | 32,768 | native | yes | 20 | 1,000,000 |
+| `moonshotai/kimi-k2.5` | 262,144 | 32,768 | native | yes | 20 | 1,000,000 |
+| `openai/gpt-3.5-turbo` | 16,385 | 16,384 | via captioning | yes | 20 | 1,000,000 |
+| `openai/gpt-6.2-astra` | 1,048,576 | 65,536 | native | yes | 20 | 1,000,000 |
+| `openai/gpt-oss-120b:turbo` | 131,072 | 32,768 | via captioning | yes | 20 | 1,000,000 |
+| `qwen/qwen3.8-27b` | 131,072 | 32,768 | no (400) | no (400) | 20 | 1,000,000 |
+| `qwen/qwen3.8-27b-uncensored` | 131,072 | 32,768 | native | yes | 20 | 1,000,000 |
+| `qwen/qwen3.8-flash-next` | 131,072 | 32,768 | native | yes | 20 | 1,000,000 |
+| `stepfun/step-5-preview` | 131,072 | 32,768 | native | yes | 20 | 1,000,000 |
+| `tencent/hy4-flash` | 131,072 | 32,768 | native | yes | 20 | 1,000,000 |
+| `thinkingmachines/inkling-2-small` | 131,072 | 32,768 | native | yes | 20 | 1,000,000 |
+| `xiaomi/mimo-v2.6-flash` | 131,072 | 32,768 | native | yes | 20 | 1,000,000 |
+| `xiaomi/mimo-v2.6-pro` | 131,072 | 32,768 | native | yes | 20 | 1,000,000 |
+| `zhipu/glm-5.4` | 1,048,576 | 65,536 | native | yes | 20 | 1,000,000 |
+| `zhipu/glm-5.3` | 1,048,576 | 65,536 | via captioning | yes | 20 | 1,000,000 |
+| `zhipu/glm-5.3-flash` | 1,048,576 | 65,536 | native | yes | 20 | 1,000,000 |
+| `zhipu/glm-5.3-flash:turbo` | 1,048,576 | 65,536 | native | yes | 20 | 1,000,000 |
+| `zhipu/glm-5.3-flash-uncensored` | 1,048,576 | 65,536 | native | yes | 20 | 1,000,000 |
+| `zhipu/glm-5.2` | 1,048,576 | 65,536 | via captioning | yes | 20 | 1,000,000 |
 
 > The limits are **per key and account-wide within that key**. All models share one
 > 20 requests/minute and 1,000,000 tokens/minute window: saturating one model
@@ -87,8 +87,7 @@ windows); the big-context families get 1M, the small and mid ones 262k or 131k.
   kimi-k2.5 56.1 ? gpt-6.2-astra 56.1 ? kimi-k2.7-code 48.9 ? glm-5.3-flash 48.3 ?
   qwen3.8-flash-next 46.3 ? deepseek-v4.1-flash-1017 40.1 ?
   deepseek-v4.1-flash-1017-uncensored 36.1 ? mimo-v2.6-flash 13.1 ?
-  qwen3.8-27b 9.1. `deepseek-v4-flash-0731` produced no tokens at all (broken
-  upstream, see below). Reproduce with `node test/speed-test.mjs --repeat 3`.
+  qwen3.8-27b 9.1. 28 models ranked. Reproduce with `node test/speed-test.mjs --repeat 3`.
   - The `turbo` variants earn their name: glm-5.3-flash:turbo is 4x the base
     flash (196.6 vs 48.3) with the best TTFT of the GLM family (849ms vs 3212ms).
   - Cheapest fast pair: glm-5.3-flash:turbo ($0.12/$0.42 per Mtok) at ~197 tok/s;
@@ -107,11 +106,9 @@ windows); the big-context families get 1M, the small and mid ones 262k or 131k.
   `openai/gpt-oss-120b:turbo`, `zhipu/glm-5.2`, `zhipu/glm-5.3`) ? they stay
   declared text-only until a green window; a rejected image is still retried with
   captions automatically, so nothing fails a turn.
-- **Verified against the live gateway (2026-12-03).** All 29 models are listed by
-  `GET /v1/models` and were exercised with real streamed requests. One,
-  `deepseek/deepseek-v4-flash-0731`, accepts the request with `200` and then kills
-  the stream before the first token with `upstream_error: The model interrupted
-  the stream before completion`; the other 28 answer. Model ids are the gateway's
+- **Verified against the live gateway (2026-12-03).** `GET /v1/models` listed 29
+  ids and every one was exercised with real requests; the 28 healthy ones answer
+  and `deepseek/deepseek-v4-flash-0731` was retired (see Deprecated ids). Model ids are the gateway's
   own `vendor/model` ids, colons included, and go upstream byte-exact.
 - **The limits are shared, not per model.** Measured 2026-12-03: 16 requests
   round-robin across four different models, then `429` on all four at once with
@@ -119,19 +116,14 @@ windows); the big-context families get 1M, the small and mid ones 262k or 131k.
   the proxy keeps one pool for every model and paces against it
   (`WAVE_PROXY_LIMIT_SCOPE=account`, the default). Set
   `WAVE_PROXY_LIMIT_SCOPE=model` only for a gateway that really meters per model.
-- Tools, streaming and the five reasoning efforts (`low`, `medium`, `high`,
-  `xhigh`, `max`) work on the reasoning models tested (`zhipu/glm-5.3-flash`
-  returned a real `tool_calls` frame; six models across three vendors accepted
-  `reasoning_effort` and streamed `reasoning_content`).
-- **Image input is verified model by model** (a real 8x8 PNG, "what colour is
-  this?"): 22 of 29 answered with the colour. `qwen/qwen3.8-27b` is the one that
-  refuses images (`400 could not process the provided image input`), so it is in
-  `WAVE_PROXY_VISION_TARGETS` and gets its images captioned upstream of the
-  request. The other six could not be tested while offline for maintenance
-  (`amazon/ergo-1.0`, `openai/gpt-3.5-turbo`, `openai/gpt-oss-120b:turbo`,
-  `zhipu/glm-5.2`, `zhipu/glm-5.3`, plus `deepseek/deepseek-v4-flash-0731` which
-  never answers), so they stay declared text-only; a rejected image is retried
-  with captions automatically, so they still get an answer.
+- **Tools (2026-12-03, one `get_weather` probe per model through the proxy):** 27
+  of 28 returned a real `tool_calls` frame with valid arguments.
+  `qwen/qwen3.8-27b` 400s on any tools request (the same model that refuses
+  images) — use its `-uncensored` sibling for tool turns.
+- **Reasoning variants:** the config exposes `low`, `medium`, `high`, `xhigh`,
+  `max`. WaveAI accepts `low`/`medium`/`high` upstream, so `xhigh` maps to
+  `high` and `max` maps to `max` (before the fix, `xhigh` silently sent `max`,
+  making it a duplicate of the `max` variant).
 - Context windows are estimates the gateway does not publish: 1M for the
   big-context families, 200k for the Claude entries, 262k for Kimi/MiniMax, 131k
   for the small ones, 16k for `gpt-3.5-turbo`. They only drive compaction
@@ -157,7 +149,7 @@ provider config, and add a row here with the date and the reason.
 
 | Model | Context | Output | Image | Req/min | Tok/min | Status | Retired | Why |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| — | | | | | | | | none retired yet |
+| `deepseek/deepseek-v4-flash-0731` | 1,048,576 | 65,536 | — | 20 | 1,000,000 | removed | 2026-12-03 | `503 upstream_error: temporarily unavailable due to upstream capacity or maintenance` on every call, streamed and not, across 2 hours and 8 attempts; never emitted a token |
 
 
 ### How the limits were confirmed
@@ -510,11 +502,6 @@ plugin is listed in `opencode.jsonc`: `refreshMs` (min 1000) and `usageEndpoint`
 vision handoff on a rejected image              -> retried once with captions
 unsupported model over a broken stream          -> 200, then a clear upstream_error frame
 ```
-
-`deepseek/deepseek-v4-flash-0731` is listed by the gateway but ends every stream
-with `upstream_error: The model interrupted the stream before completion` before
-the first token, streamed and not. It stays in the config; the proxy's 5xx retry
-does reach it, the model itself is the problem.
 
 ## Tests
 

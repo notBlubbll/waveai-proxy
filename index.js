@@ -112,7 +112,6 @@ const PRICING_DEFAULT = {
   "amazon/ergo-1.0": { in: 1, out: 3, cached: 0.03 },
   "anthropic/claude-haiku-5.5": { in: 0.1, out: 0.5, cached: 0.01 },
   "anthropic/claude-opus-5.5": { in: 4, out: 20, cached: 0.2 },
-  "deepseek/deepseek-v4-flash-0731": { in: 0.44, out: 1.32, cached: 0.044 },
   "deepseek/deepseek-v4.1-flash-1017": { in: 0.35, out: 1.32, cached: 0.03 },
   "deepseek/deepseek-v4.1-flash-1017:cocaine": { in: 0.35, out: 1.32, cached: 0.03 },
   "deepseek/deepseek-v4.1-flash-1017-uncensored": { in: 0.33, out: 1.32, cached: 0.00825 },
@@ -145,7 +144,11 @@ const PRICING_DEFAULT = {
 // model is retired: move its rates here from PRICING_DEFAULT, drop its
 // CONTEXT_WINDOWS row, remove it from the provider config, and add a row to the
 // README's "Deprecated ids" table with the date and the reason.
-const RETIRED_PRICING = {};
+const RETIRED_PRICING = {
+  // retired 2026-12-03: 503 "upstream capacity or maintenance" on every call,
+  // zero tokens ever emitted (5 attempts over 2h + 3 speed-test runs)
+  "deepseek/deepseek-v4-flash-0731": { in: 0.44, out: 1.32, cached: 0.044 },
+};
 
 function parsePricing(src) {
   const out = {};
@@ -2143,7 +2146,6 @@ const CONTEXT_WINDOWS = {
   "deepseek/deepseek-v4.1-flash-1017": 1048576,
   "deepseek/deepseek-v4.1-flash-1017:cocaine": 1048576,
   "deepseek/deepseek-v4.1-flash-1017-uncensored": 1048576,
-  "deepseek/deepseek-v4-flash-0731": 1048576,
   "minimax/minimax-m3.1-flash": 262144,
   "moonshotai/kimi-k3": 262144,
   "moonshotai/kimi-k2.7-code": 262144,
