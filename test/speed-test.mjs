@@ -108,17 +108,44 @@ async function measure(model) {
 }
 
 const models = await listModels();
-console.log(`speed test: ${models.length} model(s), ${TARGET_OUT} max output tokens, ${BASE}\n`);
+const REPEAT = Math.max(1, Number(arg("repeat", "1")));
+console.log(`speed test: ${models.length} model(s), ${TARGET_OUT} max output tokens, ${REPEAT} run(s) each, ${BASE}\n`);
+
+const median = (xs) => {
+  const s = [...xs].sort((a, b) => a - b);
+  const m = Math.floor(s.length / 2);
+  return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2;
+};
 
 const rows = [];
 for (const model of models) {
-  process.stdout.write(model.padEnd(48));
-  let row;
-  try { row = await measure(model); }
-  catch (err) { row = { model, status: 0, note: String(err?.message || err) }; }
+  const runs = [];
+  for (let i = 0; i < REPEAT; i++) {
+    let row;
+    try { row = await measure(model); }
+    catch (err) { row = { model, status: 0, note: String(err?.message || err) }; }
+    runs.push(row);
+  }
+  const ok = runs.filter((r) => r.tps);
+  const row = {
+    model,
+    status: runs[runs.length - 1].status,
+    note: runs.find((r) => r.note)?.note || "",
+    tps: ok.length ? median(ok.map((r) => r.tps)) : 0,
+    tpsMin: ok.length ? Math.min(...ok.map((r) => r.tps)) : 0,
+    tpsMax: ok.length ? Math.max(...ok.map((r) => r.tps)) : 0,
+    ttftMs: ok.length ? median(ok.map((r) => r.ttftMs)) : 0,
+    totalMs: ok.length ? median(ok.map((r) => r.totalMs)) : 0,
+    tokens: ok.length ? Math.round(median(ok.map((r) => r.tokens))) : 0,
+    samples: ok.length,
+  };
   rows.push(row);
-  if (row.tps) console.log(`${String(row.status).padEnd(4)} ${row.tps.toFixed(1).padStart(6)} tok/s  ttft ${String(row.ttftMs).padStart(5)}ms  ${String(row.totalMs).padStart(6)}ms  ${row.tokens} tok`);
-  else console.log(`${String(row.status).padEnd(4)} ${row.note}`);
+  if (row.tps) {
+    const spread = REPEAT > 1 ? `  (${row.tpsMin.toFixed(1)}-${row.tpsMax.toFixed(1)} across ${row.samples})` : "";
+    console.log(`${model.padEnd(34)} ${String(row.status).padEnd(4)} ${row.tps.toFixed(1).padStart(6)} tok/s  ttft ${String(row.ttftMs).padStart(5)}ms  ${String(row.totalMs).padStart(6)}ms  ${row.tokens} tok${spread}`);
+  } else {
+    console.log(`${model.padEnd(34)} ${String(row.status).padEnd(4)} ${row.note}`);
+  }
 }
 
 const ranked = rows.filter((r) => r.tps).sort((a, b) => b.tps - a.tps);

@@ -1,7 +1,7 @@
 # waveai-proxy
 
 An OpenCode V2 plugin (and standalone daemon) that sits between OpenCode and the
-WaveAI gateway (`https://api.usewave.ai/v1`) and makes it behave: **per-model rate
+WaveAI gateway (`https://api.usewave.ai/v1`) and makes it behave: **account-wide rate
 limiting**, an **overflow spill** when the scarce model is saturated, and a
 **compaction fallback**. Everything else is a transparent passthrough — the
 inbound `authorization` header is forwarded unchanged and the request body
@@ -15,9 +15,9 @@ limits, and the vision/compaction defaults moved to WaveAI models.
 
 ## Why
 
-WaveAI caps every open-source model at **20 requests/minute and 1,000,000
-tokens/minute** per key, and answers `429` when a turn bursts past it, which
-happens constantly with subagents, retries and parallel tool calls:
+WaveAI caps a key at **20 requests/minute and 1,000,000 tokens/minute**, shared by
+every model, and answers `429` when a turn bursts past it ? which happens
+constantly with subagents, retries and parallel tool calls:
 
 ```json
 {"error":{"code":"rate_limit_exceeded",
@@ -69,9 +69,10 @@ windows); the big-context families get 1M, the small and mid ones 262k or 131k.
 | `zhipu/glm-5.3-flash-uncensored` | 1,048,576 | 65,536 | not tested | yes | 20 | 1,000,000 |
 | `zhipu/glm-5.2` | 1,048,576 | 65,536 | not tested | yes | 20 | 1,000,000 |
 
-> The limits are **per key**: the gateway's published caps. A second key is a
-> second set of per-model windows, and `/status` and the panel report the cap
-> times the number of configured keys.
+> The limits are **per key and account-wide within that key**. All models share one
+> 20 requests/minute and 1,000,000 tokens/minute window: saturating one model
+> exhausts every other model too. A second key is a second window, which is the
+> only way to get more headroom.
 
 - **Speed ranking (2026-12-03, end-to-end, ~12k-token prompt, send to last text
   frame so reasoning and TTFT count), tok/s:** gpt-oss-120b:turbo 500.9,
@@ -91,17 +92,25 @@ windows); the big-context families get 1M, the small and mid ones 262k or 131k.
   the stream before the first token with `upstream_error: The model interrupted
   the stream before completion`; the other 28 answer. Model ids are the gateway's
   own `vendor/model` ids, colons included, and go upstream byte-exact.
-- **The limits are per model, not shared.** Saturating one model leaves every
-  other model untouched; the account ceiling is only reached by running all of
-  them at once.
+- **The limits are shared, not per model.** Measured 2026-12-03: 16 requests
+  round-robin across four different models, then `429` on all four at once with
+  `Rate limit reached (20 requests per minute)`. The window belongs to the key, so
+  the proxy keeps one pool for every model and paces against it
+  (`WAVE_PROXY_LIMIT_SCOPE=account`, the default). Set
+  `WAVE_PROXY_LIMIT_SCOPE=model` only for a gateway that really meters per model.
 - Tools, streaming and the five reasoning efforts (`low`, `medium`, `high`,
   `xhigh`, `max`) work on the reasoning models tested (`zhipu/glm-5.3-flash`
   returned a real `tool_calls` frame; six models across three vendors accepted
   `reasoning_effort` and streamed `reasoning_content`).
-- Image input is verified for `zhipu/glm-5.3-flash` only (a real PNG named its
-  colour), so the example config declares text input everywhere else. Every
-  rejected image request is retried once with captions, so a blind endpoint still
-  gets an answer.
+- **Image input is verified model by model** (a real 8x8 PNG, "what colour is
+  this?"): 22 of 29 answered with the colour. `qwen/qwen3.8-27b` is the one that
+  refuses images (`400 could not process the provided image input`), so it is in
+  `WAVE_PROXY_VISION_TARGETS` and gets its images captioned upstream of the
+  request. The other six could not be tested while offline for maintenance
+  (`amazon/ergo-1.0`, `openai/gpt-3.5-turbo`, `openai/gpt-oss-120b:turbo`,
+  `zhipu/glm-5.2`, `zhipu/glm-5.3`, plus `deepseek/deepseek-v4-flash-0731` which
+  never answers), so they stay declared text-only; a rejected image is retried
+  with captions automatically, so they still get an answer.
 - Context windows are estimates the gateway does not publish: 1M for the
   big-context families, 200k for the Claude entries, 262k for Kimi/MiniMax, 131k
   for the small ones, 16k for `gpt-3.5-turbo`. They only drive compaction
@@ -142,19 +151,23 @@ panel hides them.
 
 ### How the limits were confirmed
 
-The 20 requests/minute and 1,000,000 tokens/minute figures are WaveAI's published
-per-key caps for the open-source models. They were confirmed against the live
-gateway on 2026-12-03 by bursting one model:
+WaveAI publishes 20 requests/minute and 1,000,000 tokens/minute per key. Both were
+confirmed against the live gateway on 2026-12-03, and the second probe is the one
+that matters:
 
 | Probe | Result |
 | --- | --- |
-| 24 sequential requests to `zhipu/glm-5.3-flash` | 20 × `200`, then `429` on the rest: `(20 requests per minute)` |
+| 24 sequential requests to one model | `429 Rate limit reached (20 requests per minute)` |
+| **24 requests round-robin across 4 different models** | **16 × `200`, then `429` on all four at once**: `Rate limit reached (20 requests per minute)` |
 
-The proxy absorbed every one of those `429`s itself — no `429` reached the client,
-the four throttled requests waited out `retry-after` and then completed. `GET
-/models` does not consume the budget, and the token minute is a separate window
-that stays well clear of 1M during ordinary turns.
+The second row is the finding: model choice does not buy a fresh budget, so the
+window belongs to the key. That is why the proxy pools every model onto one
+limiter instead of giving each its own.
 
+Against the same gateway the pacer absorbs those `429`s itself — 24 requests
+against a 20/minute window completed with no `429` reaching the client, the
+throttled ones waiting out `retry-after`. `GET /models` does not consume the
+budget.
 
 ## Install
 
@@ -215,9 +228,11 @@ node index.js        # or: bun index.js
 
 ## How pacing works
 
-Each model gets its own limiter with two sliding windows — requests and tokens.
-A request that would exceed either window waits for the next free slot; nothing
-is dropped or rejected.
+Every model shares one limiter window per key (account scope), with two sliding
+windows inside it — requests and tokens. A request that would exceed either window
+waits for the next free slot; nothing is dropped or rejected. The per-model
+counters in `/status` still record what each model spent, but the budget they
+spend from is the account's.
 
 - **Estimates, then reconciles.** Token use is estimated from the prompt size
   (`chars / 4`, with inline data URLs collapsed so a screenshot is not counted as
@@ -319,7 +334,7 @@ is unchanged outside compaction.
 > support exists because the proxy can handle it, not because it is endorsed.
 
 The gateway meters each key on its own, so a second key is a second set of
-per-model windows. Keys are added in the panel's **Keys** section and stored in
+account windows. Keys are added in the panel's **Keys** section and stored in
 `keys.json` next to the plugin (never in the repo, never in `opencode.json`,
 which holds only a placeholder credential).
 
@@ -354,8 +369,9 @@ The provider's `apiKey` in OpenCode only has to be non-empty once keys are in th
 | --- | --- | --- |
 | `WAVE_PROXY_PORT` | `17336` | listen port (`127.0.0.1` only) |
 | `WAVE_PROXY_UPSTREAM` | `https://api.usewave.ai/v1` | upstream base URL |
-| `WAVE_PROXY_LIMITS` | table above | requests: `model=max/window`, `*=fallback`, `0` = unlimited |
-| `WAVE_PROXY_TOKEN_LIMITS` | table above | tokens: `model=tokens/window` |
+| `WAVE_PROXY_LIMITS` | table above | requests: `model=max/window`, `*=fallback`, `0` = unlimited. In account scope only the `*` entry sets the budget |
+| `WAVE_PROXY_TOKEN_LIMITS` | table above | tokens: `model=tokens/window` (only `*` in account scope) |
+| `WAVE_PROXY_LIMIT_SCOPE` | `account` | `account` = one window shared by every model (WaveAI's real metering); `model` = a window per model |
 | `WAVE_PROXY_PRICING` | table above | `model=in/out/cached`, USD per 1M tokens |
 | `WAVE_PROXY_RL_BUDGET_MS` | `600000` | wall-clock ceiling for `429` waits per request |
 | `WAVE_PROXY_VISION` | on | `0` disables the caption fallback |
@@ -464,6 +480,11 @@ away), and the last fetched usage/keys/sessions are cached at module scope, so
 switching sessions renders the last known data immediately instead of sitting
 empty for a refresh interval.
 
+The panel registers itself under the id `waveai-meters` on purpose: every other
+usage panel in the plugin folder (fasfas, prism, coralbricks, zarnkina) tests
+`input.open.includes("usage")`, so any WaveAI slot whose id contained "usage" was
+claimed by the fasfas tab ? clicking WaveAI usage opened fasfas's panel.
+
 It is an experimental GUI plugin (`gui-experimental.cjs`), prebuilt as CommonJS
 with no build step, so it is copied rather than compiled. The desktop reads the
 bundle when a window starts — restart the window after copying. Options when the
@@ -472,7 +493,8 @@ plugin is listed in `opencode.jsonc`: `refreshMs` (min 1000) and `usageEndpoint`
 ## Verified against the live gateway
 
 ```
-24 requests to zhipu/glm-5.3-flash (20/min cap) -> zero 429s (4 waited out upstream 429s)
+24 requests against the 20/min window       -> zero 429s reached the client
+24 requests across 4 models                 -> 429 on all 4 at once: the cap is per key, not per model
 8x8 solid PNG through the proxy                 -> 200, model named the colour ("Blue")
 vision handoff on a rejected image              -> retried once with captions
 unsupported model over a broken stream          -> 200, then a clear upstream_error frame
@@ -491,7 +513,7 @@ WAVE_API_KEY=... node test/live-check.mjs     # real gateway, real quota
 WAVE_API_KEY=... node test/speed-test.mjs     # tok/s + TTFT per model
 ```
 
-134 offline assertions cover passthrough and streaming, `/v1` path handling,
+139 offline assertions cover passthrough and streaming, `/v1` path handling,
 request pacing past a 2-per-second window, token budgets, per-model window
 isolation, `429` absorption, images forwarded untouched, caption fallback after a
 `400`, overflow spill on both queue wait and upstream `429`, compaction

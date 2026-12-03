@@ -476,22 +476,69 @@ const TOKEN_LIMITS = parseLimits(process.env.WAVE_PROXY_TOKEN_LIMITS || TOKEN_LI
 const LIMIT_FALLBACK = LIMITS.get("*") || null;
 const TOKEN_FALLBACK = TOKEN_LIMITS.get("*") || null;
 
+// WaveAI meters the whole key, not each model: 20 requests/min and 1,000,000
+// tokens/min are one account-wide window, shared by every model. Measured
+// 2026-12-03: 16 round-robin requests across four different models, then 429 on
+// all four at once with "20 requests per minute". A per-model limiter would let
+// 29 models each spend 20/min and burn through the cap instantly, so by default
+// every model shares one window. Set WAVE_PROXY_LIMIT_SCOPE=model for a gateway
+// that really does meter per model.
+const LIMIT_SCOPE = /^(model|per-model)$/i.test(process.env.WAVE_PROXY_LIMIT_SCOPE || "")
+  ? "model"
+  : "account";
+
+// One shared sliding window per key slot. Model limiters point at one of these
+// instead of keeping their own arrays, so they all see the same used/blocked
+// state while each still keeps its own counters for /status.
+//
+// The pool owns the cap as well as the stamps: in account scope there is exactly
+// one budget ("20 requests and 1M tokens a minute, for the key"), so per-model
+// entries in WAVE_PROXY_LIMITS would be fiction. The pool's cap comes from the
+// `*` fallback, which is what WAVE_PROXY_LIMITS / WAVE_PROXY_TOKEN_LIMITS set.
+const pools = new Map();
+function poolFor(slot) {
+  const mapKey = slot ? `${slot}|*` : "*";
+  let pool = pools.get(mapKey);
+  if (!pool) {
+    pool = {
+      max: LIMIT_FALLBACK ? LIMIT_FALLBACK.max : 0,
+      windowMs: LIMIT_FALLBACK ? LIMIT_FALLBACK.windowMs : 60000,
+      tokenMax: TOKEN_FALLBACK ? TOKEN_FALLBACK.max : 0,
+      tokenWindowMs: TOKEN_FALLBACK ? TOKEN_FALLBACK.windowMs : 60000,
+      stamps: [],
+      tokens: [],
+      blockedUntil: 0,
+    };
+    pools.set(mapKey, pool);
+  }
+  return pool;
+}
+
 class ModelLimiter {
-  constructor(model, max, windowMs, tokenMax, tokenWindowMs) {
+  constructor(model, max, windowMs, tokenMax, tokenWindowMs, pool = null) {
     this.model = model;
-    this.max = max;
-    this.windowMs = windowMs;
-    this.tokenMax = tokenMax;
-    this.tokenWindowMs = tokenWindowMs;
-    this.stamps = [];              // dispatch times inside the window
-    this.tokens = [];              // { t, n } token reservations inside the window
-    this.blockedUntil = 0;         // set by an upstream 429
-    this.tail = Promise.resolve(); // FIFO reservation chain
+    // A pooled limiter reads its cap from the pool; a standalone one keeps its own.
+    this.own = { max, windowMs, tokenMax, tokenWindowMs };
+    this.shared = pool || { max, windowMs, tokenMax, tokenWindowMs, stamps: [], tokens: [], blockedUntil: 0 };
     this.total = 0;
     this.throttled = 0;
     this.retries = 0;
     this.shed = 0;                 // times a caller waited on the token budget
+    this.tail = Promise.resolve(); // FIFO reservation chain (per model)
   }
+
+  get max() { return this.shared.max; }
+  set max(v) { this.shared.max = v; }
+  get windowMs() { return this.shared.windowMs; }
+  set windowMs(v) { this.shared.windowMs = v; }
+  get tokenMax() { return this.shared.tokenMax; }
+  set tokenMax(v) { this.shared.tokenMax = v; }
+  get tokenWindowMs() { return this.shared.tokenWindowMs; }
+  set tokenWindowMs(v) { this.shared.tokenWindowMs = v; }
+  get stamps() { return this.shared.stamps; }
+  get tokens() { return this.shared.tokens; }
+  get blockedUntil() { return this.shared.blockedUntil; }
+  set blockedUntil(v) { this.shared.blockedUntil = v; }
 
   prune(now) {
     const cutoff = now - this.windowMs;
@@ -589,13 +636,18 @@ function limiterFor(model, slot = 0) {
   const tok = TOKEN_LIMITS.get(model) || TOKEN_FALLBACK;
   const max = cfg ? cfg.max : 0;
   const tokenMax = tok ? tok.max : 0;
-  if (max <= 0 && tokenMax <= 0) return null;
+  // In account scope the budget lives on the pool, so a limiter exists for every
+  // model as long as the account window itself is finite.
+  const accountLimits = LIMIT_SCOPE === "account" && (LIMIT_FALLBACK || TOKEN_FALLBACK);
+  if (!accountLimits && max <= 0 && tokenMax <= 0) return null;
   lim = new ModelLimiter(
     model,
     max,
     cfg ? cfg.windowMs : 60000,
     tokenMax,
     tok ? tok.windowMs : 60000,
+    // account scope: one window shared by every model on this key slot
+    LIMIT_SCOPE === "account" ? poolFor(slot) : null,
   );
   limiters.set(mapKey, lim);
   return lim;
@@ -1041,11 +1093,14 @@ async function pingModels(models, fallbackAuth) {
 // text, and the request continues to the ORIGINAL model. Captions are cached by
 // image hash, so a screenshot resent on a later turn costs nothing.
 const VISION_MODEL_DEFAULT = "zhipu/glm-5.3-flash";
-// Image support is not verified for the WaveAI models, so nothing is captioned by
-// default: captioning throws the pixels away, which breaks anything that needs
-// the actual image. List a model here only if it really cannot see.
-// A rejected image request still falls back to captions automatically.
-const VISION_TARGETS_DEFAULT = "";
+// Image support was verified model by model against the live gateway (real 8x8
+// PNG, "what colour is this?"): every model reads pixels except
+// `qwen/qwen3.8-27b`, which answers 400 "could not process the provided image
+// input". That one gets its images captioned before the request goes upstream, so
+// a session on it still sees the picture instead of failing a turn.
+// A rejected image request also falls back to captions automatically, so nothing
+// here is load-bearing for correctness, only for latency and rate budget.
+const VISION_TARGETS_DEFAULT = "qwen/qwen3.8-27b";
 const VISION_PROMPT_DEFAULT =
   "Describe this image in full detail for a text-only assistant that cannot see it. " +
   "Transcribe all text, code, UI labels, error messages, tables and diagrams exactly. " +
@@ -1367,7 +1422,8 @@ function learnFrom429(model, headers, text, slot = 0) {
   let lim = limiterFor(model, slot);
   if (discovered) {
     if (!lim) {
-      lim = new ModelLimiter(model, discovered.max, discovered.windowMs);
+      lim = new ModelLimiter(model, discovered.max, discovered.windowMs, 0, 0,
+        LIMIT_SCOPE === "account" ? poolFor(slot) : null);
       limiters.set(slot ? `${slot}|${model}` : model, lim);
     } else if (lim.max !== discovered.max || lim.windowMs !== discovered.windowMs) {
       log(`learned ${model} limit from upstream: ${discovered.max}/${discovered.windowMs / 1000}s`);
@@ -1533,6 +1589,9 @@ async function handle(req, res) {
     // slots, the cap is not. One key reports 6, two keys report 12.
     const accountKeys = Math.max(1, keyPool.length);
     const models = {};
+    // With account-wide windows every limiter reports the same shared pool, so each
+    // model row shows the account's window usage. That is the honest number: on
+    // WaveAI there is no per-model budget to report.
     for (const lim of limiters.values()) {
       const snap = lim.snapshot(now);
       const cur = models[lim.model];
@@ -1546,6 +1605,13 @@ async function handle(req, res) {
       cur.blockedMs = Math.max(cur.blockedMs, snap.blockedMs);
     }
     for (const [name, m] of Object.entries(models)) {
+      if (LIMIT_SCOPE === "account") {
+        // The cap belongs to the key, not the model: report the shared window so
+        // the panel does not claim 29 separate 20/min budgets.
+        m.max = (LIMIT_FALLBACK ? LIMIT_FALLBACK.max : 0) * accountKeys;
+        m.tokenMax = (TOKEN_FALLBACK ? TOKEN_FALLBACK.max : 0) * accountKeys;
+        continue;
+      }
       const cfg = LIMITS.get(name) || LIMIT_FALLBACK;
       const tok = TOKEN_LIMITS.get(name) || TOKEN_FALLBACK;
       m.max = cfg ? cfg.max * accountKeys : 0;

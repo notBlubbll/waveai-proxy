@@ -1080,7 +1080,14 @@ module.exports = {
     setup(ctx) {
       const endpoint = (ctx.options && ctx.options.usageEndpoint) || "http://127.0.0.1:17336/usage";
       const refreshMs = Math.max(1000, Number(ctx.options && ctx.options.refreshMs) || 5000);
-      const key = `${ctx.id}:usage`;
+      // One id for the tab, the panel and the layout slot. It must NOT contain the
+      // substring "usage": fasfas, prism, coralbricks and zarnkina all test
+      // `input.open.includes("usage")`, so any slot of ours called
+      // "...-usage" matched their predicate and their tab appeared on top of ours.
+      // That is what "the WaveAI tab opens fasfas usage" was. The display title
+      // still says "WaveAI usage"; only the internal id avoids the collision.
+      const PANEL_ID = "waveai-meters";
+      const key = `${ctx.id}:${PANEL_ID}`;
       const statusUrl = endpoint.replace(/\/usage\/?$/, "/status");
 
       // Proxy retry state for the pill: poll /status once a second, skipping a
@@ -1123,8 +1130,8 @@ module.exports = {
           };
         },
       };
-      ctx.add(Registry.define("waveai-usage.working-providers"), timer);
-      const shared = ctx.use(Contract.define("waveai-usage.working"));
+      ctx.add(Registry.define("waveai-meters.working-providers"), timer);
+      const shared = ctx.use(Contract.define("waveai-meters.working"));
       ctx.add(ComposerPill, () => shared().status === "active" ? undefined : {
         id: "waveai-working", order: 5,
         show(input) {
@@ -1137,7 +1144,7 @@ module.exports = {
       });
 
       const tab = {
-        id: "waveai-usage",
+        id: PANEL_ID,
         get title() { return ctx.t("title"); },
         closable: "compact",
         fallback: true,
@@ -1148,8 +1155,16 @@ module.exports = {
         if (session) ctx.layout.open(key, session);
       };
 
+      // The host hands `input.open` as a list of open layout slots. Depending on
+      // the version it holds the full slot ("waveai-proxy:waveai-meters") or just
+      // the panel name ("waveai-meters"), so accept either. Either way the string
+      // cannot collide with the other usage panels, which all test for exactly
+      // "usage" — a check our slot no longer satisfies.
+      const isOpen = (list) => (Array.isArray(list) ? list : [])
+        .some((o) => o === PANEL_ID || o === key || String(o).endsWith(`:${PANEL_ID}`));
+
       ctx.add(Panel, {
-        id: "waveai-usage",
+        id: PANEL_ID,
         region: "side",
         width: "narrow",
         mobile: {
@@ -1159,7 +1174,7 @@ module.exports = {
           icon: "status",
           cached: true,
         },
-        list: (input) => (input.open.includes("waveai-usage") ? [tab] : []),
+        list: (input) => (isOpen(input.open) ? [tab] : []),
         render: () => buildPanel(endpoint, refreshMs, ctx.t("heading"), () => {
           const s = ctx.sessions && ctx.sessions.current ? ctx.sessions.current() : null;
           return s && s.id ? s.id : null;
@@ -1174,7 +1189,7 @@ module.exports = {
 
       ctx.add(MenuItem, () => ({
         menu: "session.panel",
-        id: "waveai-usage",
+        id: PANEL_ID,
         title: ctx.t("title"),
         icon: "status",
         description: "tokens · cost · tps",
@@ -1182,7 +1197,7 @@ module.exports = {
       }));
 
       ctx.add(Command, () => ({
-        id: "waveai-usage",
+        id: PANEL_ID,
         title: ctx.t("title"),
         section: "navigation",
         run: open,

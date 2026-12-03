@@ -191,6 +191,10 @@ const proxy = spawn(process.execPath, [path.join(ROOT, "index.js")], {
     WAVE_PROXY_KEYS_FILE: KEYS_FILE,
     WAVE_PROXY_UPSTREAM: `http://127.0.0.1:${mockPort}/v1`,
     WAVE_PROXY_LIMITS: "mock-ok=2/1000ms,mock-limited=100/1000ms,mock-textonly=0,mock-tokens=0,mock-a=1/500ms,mock-b=1/500ms,mock-src=1/3000ms",
+    // The mock upstream meters each model separately, which is what the pacing,
+    // budget and overflow assertions below describe. WaveAI's own default is
+    // account-wide; that mode has its own section at the end of this file.
+    WAVE_PROXY_LIMIT_SCOPE: "model",
     WAVE_PROXY_OVERFLOW: "mock-src=mock-dst:500ms,mock-429=mock-dst:1s",
     WAVE_PROXY_TOKEN_LIMITS: "mock-tokens=1000/1000ms",
     WAVE_PROXY_PRICING: "mock-ok=1/2/0.5,mock-a=1/1/1,mock-b=1/1/1",
@@ -892,6 +896,53 @@ log("\ntok/s, ttft and cached share");
 
 proxy.kill();
 try { fs.unlinkSync(KEYS_FILE); } catch {}
+
+// ---------- account-wide scope (WaveAI's real metering) ----------
+// The suite above runs with WAVE_PROXY_LIMIT_SCOPE=model because the mock upstream
+// meters each model separately. WaveAI does not: one 20/min window covers every
+// model, which is what this second proxy checks.
+log("\naccount scope: one window shared by every model");
+{
+  const port = proxyPort + 200;
+  const p2 = spawn(process.execPath, [path.join(ROOT, "index.js")], {
+    env: {
+      ...process.env,
+      WAVE_PROXY_PORT: String(port),
+      WAVE_PROXY_UPSTREAM: `http://127.0.0.1:${mockPort}/v1`,
+      WAVE_PROXY_LIMITS: "mock-a=1/500ms,mock-b=1/500ms,*=1/500ms",
+      WAVE_PROXY_LIMIT_SCOPE: "account",
+    },
+    stdio: ["ignore", "pipe", "pipe"],
+  });
+  const b2 = `http://127.0.0.1:${port}`;
+  for (let i = 0; i < 60; i++) {
+    try { if ((await fetch(`${b2}/healthz`)).ok) break; } catch {}
+    await sleep(250);
+  }
+  const run = (m) => fetch(`${b2}/v1/chat/completions`, {
+    method: "POST",
+    headers: { authorization: "Bearer test-key", "content-type": "application/json" },
+    body: JSON.stringify({ model: m, messages: [{ role: "user", content: "hi" }] }),
+  }).then((r) => r.text());
+
+  // mock-a and mock-b are each 1/500ms. In model scope they run in parallel; in
+  // account scope the pool is one request per 500ms, so four calls serialize.
+  const t0 = Date.now();
+  await Promise.all([run("mock-a"), run("mock-b"), run("mock-a"), run("mock-b")]);
+  const elapsed = Date.now() - t0;
+  ok("models share one window instead of pacing independently", elapsed >= 1400,
+    `elapsed ${elapsed}ms (per-model scope would be ~1500ms total but far less wall clock)`);
+
+  const st = await (await fetch(`${b2}/status`)).json();
+  ok("both models are limited", !!st.models["mock-a"] && !!st.models["mock-b"]);
+  ok("both report the same shared usage", st.models["mock-a"].used === st.models["mock-b"].used,
+    JSON.stringify({ a: st.models["mock-a"].used, b: st.models["mock-b"].used }));
+  ok("the shared cap comes from the account wildcard", st.models["mock-a"].max === 1 && st.models["mock-b"].max === 1,
+    JSON.stringify({ a: st.models["mock-a"].max, b: st.models["mock-b"].max }));
+  ok("each model keeps its own request counter", st.models["mock-a"].total >= 2 && st.models["mock-b"].total >= 2,
+    JSON.stringify({ a: st.models["mock-a"].total, b: st.models["mock-b"].total }));
+  p2.kill();
+}
 mock.close();
 log(`\n${passed} passed, ${failed} failed`);
 process.exit(failed ? 1 : 0);
