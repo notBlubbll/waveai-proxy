@@ -15,7 +15,8 @@ limits, and the vision/compaction defaults moved to WaveAI models.
 
 ## Why
 
-WaveAI caps a key at **20 requests/minute and 1,000,000 tokens/minute**, shared by
+WaveAI caps a key at **20 requests/minute and 1,048,576 tokens/minute** (the
+dashboard's "1,048,576 TPM ? 20 RPM"; 2^20 tokens), shared by
 every model, and answers `429` when a turn bursts past it ? which happens
 constantly with subagents, retries and parallel tool calls:
 
@@ -34,43 +35,45 @@ on a different model instead of killing the turn.
 
 ## Models
 
-Every model WaveAI lists, with the account's published cap applied to all of
-them. Context windows are estimates (the gateway does not publish per-model
+Every model WaveAI lists. The request and token caps are **account-wide, not per
+model**: 20 requests/minute and 1,048,576 tokens/minute for the open-source
+models, and the non-open-source ones (Claude, GPT) get a 200,000 tokens/minute
+penalty — one shared budget, so saturating one model exhausts the rest. Context windows are estimates (the gateway does not publish per-model
 windows); the big-context families get 1M, the small and mid ones 262k or 131k.
 
-| Model | Context | Output | Image | Tools | Req/min | Tok/min |
-| --- | --- | --- | --- | --- | --- | --- |
-| `amazon/ergo-1.0` | 1,048,576 | 65,536 | via captioning | yes | 20 | 1,000,000 |
-| `anthropic/claude-haiku-5.5` | 200,000 | 32,768 | native | yes | 20 | 1,000,000 |
-| `anthropic/claude-opus-5.5` | 200,000 | 32,768 | native | yes | 20 | 1,000,000 |
-| `deepseek/deepseek-v4.1-flash-1017` | 1,048,576 | 65,536 | native | yes | 20 | 1,000,000 |
-| `deepseek/deepseek-v4.1-flash-1017:cocaine` | 1,048,576 | 65,536 | native | yes | 20 | 1,000,000 |
-| `deepseek/deepseek-v4.1-flash-1017-uncensored` | 1,048,576 | 65,536 | native | yes | 20 | 1,000,000 |
-| `minimax/minimax-m3.1-flash` | 262,144 | 32,768 | native | yes | 20 | 1,000,000 |
-| `moonshotai/kimi-k3` | 262,144 | 32,768 | native | yes | 20 | 1,000,000 |
-| `moonshotai/kimi-k2.7-code` | 262,144 | 32,768 | native | yes | 20 | 1,000,000 |
-| `moonshotai/kimi-k2.6` | 262,144 | 32,768 | native | yes | 20 | 1,000,000 |
-| `moonshotai/kimi-k2.5` | 262,144 | 32,768 | native | yes | 20 | 1,000,000 |
-| `openai/gpt-3.5-turbo` | 16,385 | 16,384 | via captioning | yes | 20 | 1,000,000 |
-| `openai/gpt-6.2-astra` | 1,048,576 | 65,536 | native | yes | 20 | 1,000,000 |
-| `openai/gpt-oss-120b:turbo` | 131,072 | 32,768 | via captioning | yes | 20 | 1,000,000 |
-| `qwen/qwen3.8-27b` | 131,072 | 32,768 | no (400) | no (400) | 20 | 1,000,000 |
-| `qwen/qwen3.8-27b-uncensored` | 131,072 | 32,768 | native | yes | 20 | 1,000,000 |
-| `qwen/qwen3.8-flash-next` | 131,072 | 32,768 | native | yes | 20 | 1,000,000 |
-| `stepfun/step-5-preview` | 131,072 | 32,768 | native | yes | 20 | 1,000,000 |
-| `tencent/hy4-flash` | 131,072 | 32,768 | native | yes | 20 | 1,000,000 |
-| `thinkingmachines/inkling-2-small` | 131,072 | 32,768 | native | yes | 20 | 1,000,000 |
-| `xiaomi/mimo-v2.6-flash` | 131,072 | 32,768 | native | yes | 20 | 1,000,000 |
-| `xiaomi/mimo-v2.6-pro` | 131,072 | 32,768 | native | yes | 20 | 1,000,000 |
-| `zhipu/glm-5.4` | 1,048,576 | 65,536 | native | yes | 20 | 1,000,000 |
-| `zhipu/glm-5.3` | 1,048,576 | 65,536 | via captioning | yes | 20 | 1,000,000 |
-| `zhipu/glm-5.3-flash` | 1,048,576 | 65,536 | native | yes | 20 | 1,000,000 |
-| `zhipu/glm-5.3-flash:turbo` | 1,048,576 | 65,536 | native | yes | 20 | 1,000,000 |
-| `zhipu/glm-5.3-flash-uncensored` | 1,048,576 | 65,536 | native | yes | 20 | 1,000,000 |
-| `zhipu/glm-5.2` | 1,048,576 | 65,536 | via captioning | yes | 20 | 1,000,000 |
+| Model | Context | Output | Image | Tools |
+| --- | --- | --- | --- | --- |
+| `amazon/ergo-1.0` | 1,048,576 | 65,536 | via captioning | yes |
+| `anthropic/claude-haiku-5.5` | 200,000 | 32,768 | native | yes |
+| `anthropic/claude-opus-5.5` | 200,000 | 32,768 | native | yes |
+| `deepseek/deepseek-v4.1-flash-1017` | 1,048,576 | 65,536 | native | yes |
+| `deepseek/deepseek-v4.1-flash-1017:cocaine` | 1,048,576 | 65,536 | native | yes |
+| `deepseek/deepseek-v4.1-flash-1017-uncensored` | 1,048,576 | 65,536 | native | yes |
+| `minimax/minimax-m3.1-flash` | 262,144 | 32,768 | native | yes |
+| `moonshotai/kimi-k3` | 262,144 | 32,768 | native | yes |
+| `moonshotai/kimi-k2.7-code` | 262,144 | 32,768 | native | yes |
+| `moonshotai/kimi-k2.6` | 262,144 | 32,768 | native | yes |
+| `moonshotai/kimi-k2.5` | 262,144 | 32,768 | native | yes |
+| `openai/gpt-3.5-turbo` | 16,385 | 16,384 | via captioning | yes |
+| `openai/gpt-6.2-astra` | 1,048,576 | 65,536 | native | yes |
+| `openai/gpt-oss-120b:turbo` | 131,072 | 32,768 | via captioning | yes |
+| `qwen/qwen3.8-27b` | 131,072 | 32,768 | no (400) | no (400) |
+| `qwen/qwen3.8-27b-uncensored` | 131,072 | 32,768 | native | yes |
+| `qwen/qwen3.8-flash-next` | 131,072 | 32,768 | native | yes |
+| `stepfun/step-5-preview` | 131,072 | 32,768 | native | yes |
+| `tencent/hy4-flash` | 131,072 | 32,768 | native | yes |
+| `thinkingmachines/inkling-2-small` | 131,072 | 32,768 | native | yes |
+| `xiaomi/mimo-v2.6-flash` | 131,072 | 32,768 | native | yes |
+| `xiaomi/mimo-v2.6-pro` | 131,072 | 32,768 | native | yes |
+| `zhipu/glm-5.4` | 1,048,576 | 65,536 | native | yes |
+| `zhipu/glm-5.3` | 1,048,576 | 65,536 | via captioning | yes |
+| `zhipu/glm-5.3-flash` | 1,048,576 | 65,536 | native | yes |
+| `zhipu/glm-5.3-flash:turbo` | 1,048,576 | 65,536 | native | yes |
+| `zhipu/glm-5.3-flash-uncensored` | 1,048,576 | 65,536 | native | yes |
+| `zhipu/glm-5.2` | 1,048,576 | 65,536 | via captioning | yes |
 
 > The limits are **per key and account-wide within that key**. All models share one
-> 20 requests/minute and 1,000,000 tokens/minute window: saturating one model
+> 20 requests/minute and 1,048,576 tokens/minute window: saturating one model
 > exhausts every other model too. A second key is a second window, which is the
 > only way to get more headroom.
 
@@ -147,16 +150,18 @@ retired: remove it from `PRICING_DEFAULT` (move its rates into `RETIRED_PRICING`
 so history keeps a cost), delete its `CONTEXT_WINDOWS` row, drop it from the
 provider config, and add a row here with the date and the reason.
 
-| Model | Context | Output | Image | Req/min | Tok/min | Status | Retired | Why |
-| --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| `deepseek/deepseek-v4-flash-0731` | 1,048,576 | 65,536 | — | 20 | 1,000,000 | removed | 2026-12-03 | `503 upstream_error: temporarily unavailable due to upstream capacity or maintenance` on every call, streamed and not, across 2 hours and 8 attempts; never emitted a token |
+| Model | Context | Output | Image | Status | Retired | Why |
+| --- | --- | --- | --- | --- | --- | --- |
+| `deepseek/deepseek-v4-flash-0731` | 1,048,576 | 65,536 | — | removed | 2026-12-03 | `503 upstream_error: temporarily unavailable due to upstream capacity or maintenance` on every call, streamed and not, across 2 hours and 8 attempts; never emitted a token |
 
 
 ### How the limits were confirmed
 
-WaveAI publishes 20 requests/minute and 1,000,000 tokens/minute per key. Both were
-confirmed against the live gateway on 2026-12-03, and the second probe is the one
-that matters:
+The dashboard states the cap as **1,048,576 TPM · 20 RPM** per key — 2^20 tokens
+per minute, not an even million. The proxy enforces the full 1,048,576
+(`WAVE_PROXY_TOKEN_LIMITS=*=1048576/60s`) rather than rounding down, and both
+numbers were confirmed against the live gateway on 2026-12-03; the second probe is
+the one that matters:
 
 | Probe | Result |
 | --- | --- |
@@ -373,8 +378,12 @@ The provider's `apiKey` in OpenCode only has to be non-empty once keys are in th
 | `WAVE_PROXY_PORT` | `17336` | listen port (`127.0.0.1` only) |
 | `WAVE_PROXY_UPSTREAM` | `https://api.usewave.ai/v1` | upstream base URL |
 | `WAVE_PROXY_LIMITS` | table above | requests: `model=max/window`, `*=fallback`, `0` = unlimited. In account scope only the `*` entry sets the budget |
-| `WAVE_PROXY_TOKEN_LIMITS` | table above | tokens: `model=tokens/window` (only `*` in account scope) |
+| `WAVE_PROXY_TOKEN_LIMITS` | `*=1048576/60s` | tokens: `model=tokens/window` (only `*` in account scope); the dashboard's 1,048,576 TPM, not a rounded million |
 | `WAVE_PROXY_LIMIT_SCOPE` | `account` | `account` = one window shared by every model (WaveAI's real metering); `model` = a window per model |
+| `WAVE_PROXY_OPEN_SOURCE_TPM` | `1048576` | the account token minute (the dashboard's "1,048,576 TPM") |
+| `WAVE_PROXY_CLOSED_TPM` | `200000` | token-minute ceiling for the closed models below, inside the same window |
+| `WAVE_PROXY_CLOSED_MODELS` | `anthropic/,openai/` | id prefixes that get the 200k TPM penalty (Claude, GPT) |
+| `WAVE_PROXY_USER_AGENT` | `waveai-proxy/1.0` | UA sent upstream; the edge 403s some client UAs (error 1010) |
 | `WAVE_PROXY_PRICING` | table above | `model=in/out/cached`, USD per 1M tokens |
 | `WAVE_PROXY_RL_BUDGET_MS` | `600000` | wall-clock ceiling for `429` waits per request |
 | `WAVE_PROXY_VISION` | on | `0` disables the caption fallback |

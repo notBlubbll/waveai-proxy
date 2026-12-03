@@ -524,6 +524,24 @@ const LIMIT_SCOPE = /^(model|per-model)$/i.test(process.env.WAVE_PROXY_LIMIT_SCO
 // entries in WAVE_PROXY_LIMITS would be fiction. The pool's cap comes from the
 // `*` fallback, which is what WAVE_PROXY_LIMITS / WAVE_PROXY_TOKEN_LIMITS set.
 const pools = new Map();
+
+// The account window is one budget, but WaveAI penalizes the closed models: the
+// open-source ones get the full 1,048,576 tokens/minute, while Claude and GPT
+// entries are held to 200,000 tokens/minute. Both ceilings apply to the SAME
+// shared pool — a closed model cannot spend more than 200k of the pool's minute
+// even when the pool itself is not full. Requests are not penalized; 20/min is
+// one number for the key.
+const OPEN_SOURCE_TPM = Number(process.env.WAVE_PROXY_OPEN_SOURCE_TPM) || 1048576;
+const CLOSED_TPM = Number(process.env.WAVE_PROXY_CLOSED_TPM) || 200000;
+// prefix match, so vendor/model ids work: anthropic/*, openai/*
+const CLOSED_PREFIXES = (process.env.WAVE_PROXY_CLOSED_MODELS || "anthropic/,openai/")
+  .split(",").map((s) => s.trim().toLowerCase()).filter(Boolean);
+
+function isClosedModel(model) {
+  const m = String(model || "").toLowerCase();
+  return CLOSED_PREFIXES.some((p) => m.startsWith(p) || m.includes("/" + p));
+}
+
 function poolFor(slot) {
   const mapKey = slot ? `${slot}|*` : "*";
   let pool = pools.get(mapKey);
@@ -533,6 +551,12 @@ function poolFor(slot) {
       windowMs: LIMIT_FALLBACK ? LIMIT_FALLBACK.windowMs : 60000,
       tokenMax: TOKEN_FALLBACK ? TOKEN_FALLBACK.max : 0,
       tokenWindowMs: TOKEN_FALLBACK ? TOKEN_FALLBACK.windowMs : 60000,
+      // per-call token ceiling: closed models may not push more than CLOSED_TPM
+      // into the shared window in any one minute, even if the pool has room
+      closedTokenMax: CLOSED_TPM,
+      // second window tracking what the closed models spent, so their 200k TPM
+      // penalty is enforced independently of the pool's total
+      closedTokens: [],
       stamps: [],
       tokens: [],
       blockedUntil: 0,
@@ -548,6 +572,10 @@ class ModelLimiter {
     // A pooled limiter reads its cap from the pool; a standalone one keeps its own.
     this.own = { max, windowMs, tokenMax, tokenWindowMs };
     this.shared = pool || { max, windowMs, tokenMax, tokenWindowMs, stamps: [], tokens: [], blockedUntil: 0 };
+    // Closed models (Claude, GPT) may only push CLOSED_TPM of the shared pool's
+    // minute: their requests are checked against the smaller ceiling as well as
+    // the pool's. 0 = no penalty class for this model.
+    this.closedTokenMax = LIMIT_SCOPE === "account" && isClosedModel(model) ? CLOSED_TPM : 0;
     this.total = 0;
     this.throttled = 0;
     this.retries = 0;
@@ -567,6 +595,14 @@ class ModelLimiter {
   get tokens() { return this.shared.tokens; }
   get blockedUntil() { return this.shared.blockedUntil; }
   set blockedUntil(v) { this.shared.blockedUntil = v; }
+  // the closed-model minute lives on the pool, so every closed model shares it
+  get closedTokens() { return this.shared.closedTokens || (this.shared.closedTokens = []); }
+
+  closedTokenSum() {
+    let n = 0;
+    for (const e of this.closedTokens) n += e.n;
+    return n;
+  }
 
   prune(now) {
     const cutoff = now - this.windowMs;
@@ -590,15 +626,14 @@ class ModelLimiter {
     if (this.max > 0 && this.stamps.length >= this.max) {
       return this.stamps[0] + this.windowMs - now;
     }
-    if (this.tokenMax > 0 && estTokens > 0) {
+    const checkTokens = (cap, sum) => {
       // A single request can exceed the whole budget (a huge compaction
       // prompt). It must still be admitted, or it would wait forever: clamp
       // the estimate to the budget and only queue behind existing traffic.
-      const est = Math.min(estTokens, this.tokenMax);
-      const used = this.tokenSum();
-      if (used + est > this.tokenMax) {
+      const est = Math.min(estTokens, cap);
+      if (sum + est > cap) {
         // wait until enough of the oldest reservations age out
-        let need = used + est - this.tokenMax;
+        let need = sum + est - cap;
         let acc = 0;
         for (const e of this.tokens) {
           acc += e.n;
@@ -606,6 +641,21 @@ class ModelLimiter {
         }
         return this.tokenWindowMs;
       }
+      return 0;
+    };
+    if (this.tokenMax > 0 && estTokens > 0) {
+      const wait = checkTokens(this.tokenMax, this.tokenSum());
+      if (wait > 0) return wait;
+    }
+    // the closed-model penalty: their minute is checked against the pool's
+    // closed-only spend, which cannot exceed CLOSED_TPM even when the pool is
+    // otherwise empty
+    if (this.closedTokenMax > 0 && estTokens > 0) {
+      const cutoff = now - this.tokenWindowMs;
+      const ct = this.closedTokens;
+      while (ct.length && ct[0].t <= cutoff) ct.shift();
+      const wait = checkTokens(this.closedTokenMax, this.closedTokenSum());
+      if (wait > 0) return wait;
     }
     return 0;
   }
@@ -620,6 +670,10 @@ class ModelLimiter {
     if (this.tokenMax > 0 && estTokens > 0) {
       entry = { t: now, n: Math.min(estTokens, this.tokenMax) };
       this.tokens.push(entry);
+    }
+    if (this.closedTokenMax > 0 && estTokens > 0) {
+      // the closed minute records its own reservation; it is pruned in waitTime
+      this.closedTokens.push({ t: now, n: Math.min(estTokens, this.closedTokenMax) });
     }
     return entry;
   }
@@ -643,6 +697,8 @@ class ModelLimiter {
       tokenMax: this.tokenMax,
       tokenWindowMs: this.tokenWindowMs,
       tokensUsed: this.tokenSum(),
+      closedTokenMax: this.closedTokenMax,
+      closedTokensUsed: this.closedTokenMax ? this.closedTokenSum() : 0,
       blockedMs: Math.max(0, this.blockedUntil - now),
       total: this.total,
       throttled: this.throttled,

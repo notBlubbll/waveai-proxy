@@ -943,6 +943,56 @@ log("\naccount scope: one window shared by every model");
     JSON.stringify({ a: st.models["mock-a"].total, b: st.models["mock-b"].total }));
   p2.kill();
 }
+
+log("\nclosed-model token penalty: 200k TPM inside the shared window");
+{
+  const port = proxyPort + 300;
+  const p3 = spawn(process.execPath, [path.join(ROOT, "index.js")], {
+    env: {
+      ...process.env,
+      WAVE_PROXY_PORT: String(port),
+      WAVE_PROXY_UPSTREAM: `http://127.0.0.1:${mockPort}/v1`,
+      WAVE_PROXY_LIMITS: "*=100/60s",
+      WAVE_PROXY_TOKEN_LIMITS: "*=1048576/60s",
+      WAVE_PROXY_LIMIT_SCOPE: "account",
+      WAVE_PROXY_CLOSED_MODELS: "anthropic/",
+      WAVE_PROXY_CLOSED_TPM: "1000",
+    },
+    stdio: ["ignore", "pipe", "pipe"],
+  });
+  const b3 = `http://127.0.0.1:${port}`;
+  for (let i = 0; i < 60; i++) {
+    try { if ((await fetch(`${b3}/healthz`)).ok) break; } catch {}
+    await sleep(250);
+  }
+  const run = (m, big) => fetch(`${b3}/v1/chat/completions`, {
+    method: "POST",
+    headers: { authorization: "Bearer test-key", "content-type": "application/json" },
+    body: JSON.stringify({ model: m, messages: [{ role: "user", content: "hi".repeat(big ? 6000 : 1) }] }),
+  }).then((r) => r.text());
+
+  // anthropic/mock is closed: its 200k penalty is shrunk to 1000 tokens here. Two
+  // ~1.5k-token prompts exceed the closed minute, so the second must wait ~1s
+  // even though the account window (1048576) is nearly empty.
+  const t0 = Date.now();
+  await Promise.all([run("anthropic/mock", true), run("anthropic/mock", true)]);
+  const elapsed = Date.now() - t0;
+  ok("the second closed-model prompt waited out the penalty minute", elapsed >= 900,
+    `elapsed ${elapsed}ms (two >500-token prompts against a 1000 TPM penalty)`);
+
+  const st = await (await fetch(`${b3}/status`)).json();
+  ok("the closed model reports its penalty ceiling", st.models["anthropic/mock"]?.closedTokenMax === 1000,
+    JSON.stringify(st.models["anthropic/mock"]));
+  ok("the penalty window records the closed spend", st.models["anthropic/mock"]?.closedTokensUsed > 0,
+    String(st.models["anthropic/mock"]?.closedTokensUsed));
+
+  // an open-source model in the same account is unaffected by the closed minute
+  const t1 = Date.now();
+  await run("mock-ok", true);
+  ok("an open-source model is not held by the closed-model penalty", Date.now() - t1 < 900,
+    `${Date.now() - t1}ms`);
+  p3.kill();
+}
 mock.close();
 log(`\n${passed} passed, ${failed} failed`);
 process.exit(failed ? 1 : 0);
