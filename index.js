@@ -68,7 +68,7 @@ const LIMITS_DEFAULT = "*=20/60s";
 
 // Token-per-minute budget per model, straight from the gateway's published cap.
 // Env format: "minimax/minimax-m3.1-flash=262144/60s".
-const TOKEN_LIMITS_DEFAULT = "*=1000000/60s";
+const TOKEN_LIMITS_DEFAULT = "*=1048576/60s";
 
 // USD per 1M tokens, from the OpenCode catalog. WaveAI bills nothing today, so
 // every rate stays at $0; the numbers are here for cost estimates the moment a
@@ -549,7 +549,9 @@ function poolFor(slot) {
     pool = {
       max: LIMIT_FALLBACK ? LIMIT_FALLBACK.max : 0,
       windowMs: LIMIT_FALLBACK ? LIMIT_FALLBACK.windowMs : 60000,
-      tokenMax: TOKEN_FALLBACK ? TOKEN_FALLBACK.max : 0,
+      // the open-source token minute: the dashboard's "1,048,576 TPM" (2^20),
+      // which OPEN_SOURCE_TPM holds even if WAVE_PROXY_TOKEN_LIMITS is unset
+      tokenMax: TOKEN_FALLBACK ? TOKEN_FALLBACK.max : OPEN_SOURCE_TPM,
       tokenWindowMs: TOKEN_FALLBACK ? TOKEN_FALLBACK.windowMs : 60000,
       // per-call token ceiling: closed models may not push more than CLOSED_TPM
       // into the shared window in any one minute, even if the pool has room
