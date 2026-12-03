@@ -1116,7 +1116,7 @@ async function pingModels(models, fallbackAuth) {
 // captioned with the vision model, the image part is replaced by the caption
 // text, and the request continues to the ORIGINAL model. Captions are cached by
 // image hash, so a screenshot resent on a later turn costs nothing.
-const VISION_MODEL_DEFAULT = "zhipu/glm-5.3-flash";
+const VISION_MODEL_DEFAULT = "zhipu/glm-5.3-flash:turbo";
 // Image support was verified model by model against the live gateway (real 8x8
 // PNG, "what colour is this?"): every model reads pixels except
 // `qwen/qwen3.8-27b`, which answers 400 "could not process the provided image

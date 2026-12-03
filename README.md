@@ -288,7 +288,7 @@ untouched — no captioning, no loss of pixels. That matters for anything that h
 to *see* the picture rather than hear about it.
 
 If an upstream does reject an image request with `400`, the proxy retries that
-request **once** with the images captioned by `zhipu/glm-5.3-flash`, so a text-only
+request **once** with the images captioned by `zhipu/glm-5.3-flash:turbo`, so a text-only
 endpoint — or a corrupt image — still gets a usable answer instead of a failed
 turn. Captions are cached by image hash (1h TTL, 200 entries).
 
@@ -387,7 +387,7 @@ The provider's `apiKey` in OpenCode only has to be non-empty once keys are in th
 | `WAVE_PROXY_RL_BUDGET_MS` | `600000` | wall-clock ceiling for `429` waits per request |
 | `WAVE_PROXY_VISION` | on | `0` disables the caption fallback |
 | `WAVE_PROXY_VISION_TARGETS` | (none) | models to caption for unconditionally (`*`, `prefix*` allowed) |
-| `WAVE_PROXY_VISION_MODEL` | `zhipu/glm-5.3-flash` | captioning model |
+| `WAVE_PROXY_VISION_MODEL` | `zhipu/glm-5.3-flash:turbo` | captioning model (4x the base flash, reads images, same price) |
 | `WAVE_PROXY_VISION_PROMPT` | built-in | caption prompt override |
 | `WAVE_PROXY_OVERFLOW` | (none) | `from=to:wait` spill rules, e.g. `zhipu/glm-5.3-flash=zhipu/glm-5.2:20s` |
 | `WAVE_PROXY_COMPACTION` | on | `0` disables compaction protection |
