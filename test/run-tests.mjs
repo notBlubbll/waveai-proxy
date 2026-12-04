@@ -51,6 +51,18 @@ const mock = createServer((req, res) => {
       return res.end(JSON.stringify({ error: { code: "upstream_rejected_request", message: "Provider returned error" } }));
     }
 
+    // Reports exactly 10,000 prompt tokens of which 9,000 are cache reads and 100
+    // completion tokens. Against the token minute that must cost
+    //   1,000 fresh + 9,000 * 0.1 cached + 100 out = 2,000
+    // not 10,100, which is what counting cache reads in full used to charge.
+    if (req.url === "/v1/chat/completions" && body.model === "mock-cached") {
+      res.writeHead(200, { "content-type": "application/json" });
+      return res.end(JSON.stringify({
+        choices: [{ index: 0, message: { role: "assistant", content: "cached reply" }, finish_reason: "stop" }],
+        usage: { prompt_tokens: 10000, completion_tokens: 100, total_tokens: 10100,
+                 prompt_tokens_details: { cached_tokens: 9000 } },
+      }));
+    }
     if (req.url === "/v1/chat/completions" && body.model === "mock-gzip") {
       // a compressed error reply, even though the client asked for identity
       res.writeHead(400, { "content-type": "application/json", "content-encoding": "gzip" });
@@ -249,7 +261,7 @@ const proxy = spawn(process.execPath, [path.join(ROOT, "index.js")], {
     // account-wide; that mode has its own section at the end of this file.
     WAVE_PROXY_LIMIT_SCOPE: "model",
     WAVE_PROXY_OVERFLOW: "mock-src=mock-dst:500ms,mock-429=mock-dst:1s",
-    WAVE_PROXY_TOKEN_LIMITS: "mock-tokens=1000/1000ms",
+    WAVE_PROXY_TOKEN_LIMITS: "mock-tokens=1000/1000ms,mock-cached=1000000/60s",
     WAVE_PROXY_PRICING: "mock-ok=1/2/0.5,mock-a=1/1/1,mock-b=1/1/1",
     WAVE_PROXY_VISION_TARGETS: "mock-textonly",
     WAVE_PROXY_VISION_MODEL: "mock-vision",
@@ -478,7 +490,22 @@ log("\ntoken budget (1000 tokens per 1000ms)");
 
   const st = await (await fetch(`${base}/status`)).json();
   ok("status reports token limits", st.tokenLimits?.["mock-tokens"] === "1000/1s", JSON.stringify(st.tokenLimits));
-  ok("status reports token usage", st.models?.["mock-tokens"]?.tokenMax === 1000, JSON.stringify(st.models?.["mock-tokens"]));
+  ok("status reports token usage", st.models?.["mock-tokens"]?.tokenMax === 1000,
+    JSON.stringify(st.models?.["mock-tokens"]));
+
+  // cache reads are charged at a tenth of a fresh token against the minute
+  const cr = await fetch(`${base}/v1/chat/completions`, {
+    method: "POST",
+    headers: { authorization: "Bearer test-key", "content-type": "application/json" },
+    body: JSON.stringify({ model: "mock-cached", messages: [{ role: "user", content: "hi" }] }),
+  });
+  await cr.text();
+  const st2 = await (await fetch(`${base}/status`)).json();
+  ok("cache reads are charged at 10% of the token minute", st2.models?.["mock-cached"]?.tokensUsed === 2000,
+    JSON.stringify({ tokensUsed: st2.models?.["mock-cached"]?.tokensUsed, expected: 2000 }));
+  const rawUsage = (await (await fetch(`${base}/usage`)).json()).models?.["24h"]?.["mock-cached"];
+  ok("the usage table still reports raw cached tokens", rawUsage?.cached === 9000,
+    JSON.stringify({ cached: rawUsage?.cached }));
 }
 
 log("\nlimits are per model, not shared");

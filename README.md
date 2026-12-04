@@ -171,6 +171,14 @@ The second row is the finding: model choice does not buy a fresh budget, so the
 window belongs to the key. That is why the proxy pools every model onto one
 limiter instead of giving each its own.
 
+**Cache reads are charged at 10%** of the token minute: a prompt of 10,000 tokens
+where 9,000 are cache hits costs 1,000 + 900 = 1,900 against the minute, not
+10,000. The proxy reconciles each request against the gateway's reported usage with
+that weighting (`WAVE_PROXY_CACHE_READ_WEIGHT`, default `0.1`). Cache therefore
+stretches the rate budget as well as the bill. The usage table still shows raw
+token counts and prices cache reads at the model's cached rate; only the limiter
+weights them.
+
 Against the same gateway the pacer absorbs those `429`s itself — 24 requests
 against a 20/minute window completed with no `429` reaching the client, the
 throttled ones waiting out `retry-after`. `GET /models` does not consume the
@@ -385,6 +393,7 @@ The provider's `apiKey` in OpenCode only has to be non-empty once keys are in th
 | `WAVE_PROXY_USER_AGENT` | `waveai-proxy/1.0` | UA sent upstream; the edge 403s some client UAs (error 1010) |
 | `WAVE_PROXY_PRICING` | table above | `model=in/out/cached`, USD per 1M tokens |
 | `WAVE_PROXY_RL_BUDGET_MS` | `540000` | wall-clock ceiling for `429` waits and replays on one request; kept below the client's 600s `headerTimeout` |
+| `WAVE_PROXY_CACHE_READ_WEIGHT` | `0.1` | what a cache-read token costs against the token minute (the dashboard says 10%); the usage table keeps raw counts |
 | `WAVE_PROXY_STREAM_RETRIES` | `12` | replays of a stream that ended without `finish_reason`/`[DONE]`, or of a request whose upstream sent no response headers |
 | `WAVE_PROXY_HEADER_TIMEOUT_MS` | `90000` | wait for response headers before the attempt is cut short and replayed. Node's default would hang for five minutes, which surfaced as "Timed out waiting for response headers" |
 | `WAVE_PROXY_IDLE_TIMEOUT_MS` | `120000` | no bytes at all from upstream for this long ends the attempt |

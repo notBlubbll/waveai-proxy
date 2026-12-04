@@ -1156,7 +1156,7 @@ async function pingModel(model, auth, pingSlot = 0) {
     // A non-streaming reply has no first-token time, so it carries no gm/ttft and
     // stays out of tok/s; it still counts toward requests and tokens.
     if (u) appendUsageRecord({ t: Date.now(), m: model, i: u.prompt, o: u.completion, r: u.reasoning, c: u.cached, ms: Math.max(0, ms - queueMs) });
-    reconcileTokens(reservation, estTokens, Buffer.byteLength(res.text));
+    reconcileTokens(reservation, estTokens, Buffer.byteLength(res.text), u);
     return { model, ok: true, queueMs, ms, text };
   } catch (e) {
     return { model, ok: false, queueMs, ms: Date.now() - started, error: String(e?.message || e) };
@@ -1807,6 +1807,9 @@ async function handle(req, res) {
             const v = TOKEN_LIMITS.get(k) || TOKEN_FALLBACK;
             return v ? [[k, `${v.max * accountKeys}/${v.windowMs / 1000}s`]] : [];
           })),
+      // How a cache read is charged against the token minute (the dashboard says
+      // 10%). Shown so the number is visible rather than buried in the code.
+      cacheReadWeight: CACHE_READ_WEIGHT,
       models,
       updated: now,
     }, null, 2) + "\n", { "cache-control": "no-store", "access-control-allow-origin": "*" });
@@ -1925,7 +1928,7 @@ async function handle(req, res) {
         retry5xx: true,
       });
       if (result.done) {
-        reconcileTokens(reservation, estTokens, result.bytes);
+        reconcileTokens(reservation, estTokens, result.bytes, parseUsageFromText(result.tail));
         recordUsage(model, result, Date.now() - started, keySlot);
         // Image generation replies carry no token usage: count the request so the
         // model shows up in the usage table.
@@ -2222,9 +2225,31 @@ function forward(req, res, url, body, model, isChat, opts = {}) {
 
 // ---- compaction path -------------------------------------------------------
 
-function reconcileTokens(reservation, estTokens, respBytes) {
+// A cache read is billed against the token minute at a fraction of a fresh token:
+// the dashboard states cache reads count at 10%. Only the request window uses
+// this; the usage table still reports raw tokens and prices cache reads at the
+// model's cached rate.
+const CACHE_READ_WEIGHT = (() => {
+  const n = Number(process.env.WAVE_PROXY_CACHE_READ_WEIGHT);
+  return Number.isFinite(n) && n >= 0 ? n : 0.1;
+})();
+
+// Tokens this response costs against the shared minute: fresh prompt tokens at
+// full weight, cache reads at CACHE_READ_WEIGHT, plus everything generated.
+function billedTokens(u) {
+  if (!u) return null;
+  const prompt = u.prompt || 0;
+  const cached = Math.min(Math.max(0, u.cached || 0), prompt);
+  const fresh = Math.max(0, prompt - cached);
+  return fresh + cached * CACHE_READ_WEIGHT + (u.completion || 0);
+}
+
+function reconcileTokens(reservation, estTokens, respBytes, usage = null) {
   if (!reservation) return;
-  const actual = estTokens + Math.ceil((respBytes || 0) / 4);
+  // Prefer what the gateway reported: the estimate before the request cannot know
+  // how much of the prompt will be served from cache, so it over-reserves and is
+  // corrected here once usage arrives.
+  const actual = billedTokens(usage) ?? (estTokens + Math.ceil((respBytes || 0) / 4));
   reservation.limiter.reconcile(reservation.entry, actual);
 }
 
@@ -2481,7 +2506,7 @@ async function runCompaction(req, res, url, body, model, slot = 0) {
     PROXY_STATE.queued++;
     try { reservation = await acquire(model, estTokens, 0, slot); } finally { PROXY_STATE.queued--; }
   }
-  const settle = (r) => reconcileTokens(reservation, estTokens, usageTokens(r.text) || r.text.length);
+  const settle = (r) => reconcileTokens(reservation, estTokens, usageTokens(r.text) || r.text.length, parseUsageFromText(r.text));
 
   const budgetStart = Date.now();
   for (let attempt = 1; attempt <= MAX_429_RETRIES + 1; attempt++) {
@@ -2513,7 +2538,7 @@ async function runCompaction(req, res, url, body, model, slot = 0) {
     let handoffReservation = null;
     if (limiterFor(COMPACTION_MODEL, slot)) handoffReservation = await acquire(COMPACTION_MODEL, estimateTokens(handoffBody), 0, slot);
     const r2 = await forwardBuffered(req, url, handoffBody, COMPACTION_MODEL);
-    reconcileTokens(handoffReservation, estimateTokens(handoffBody), usageTokens(r2.text) || r2.text.length);
+    reconcileTokens(handoffReservation, estimateTokens(handoffBody), usageTokens(r2.text) || r2.text.length, parseUsageFromText(r2.text));
     log(`compaction handoff model=${COMPACTION_MODEL} status=${r2.status} finish=${r2.finish || "-"} bytes=${r2.text.length}`);
     writeBuffered(res, r2);
     return true;
