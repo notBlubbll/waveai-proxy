@@ -384,7 +384,10 @@ The provider's `apiKey` in OpenCode only has to be non-empty once keys are in th
 | `WAVE_PROXY_CLOSED_MODELS` | `anthropic/,openai/` | id prefixes that get the 200k TPM penalty (Claude, GPT) |
 | `WAVE_PROXY_USER_AGENT` | `waveai-proxy/1.0` | UA sent upstream; the edge 403s some client UAs (error 1010) |
 | `WAVE_PROXY_PRICING` | table above | `model=in/out/cached`, USD per 1M tokens |
-| `WAVE_PROXY_RL_BUDGET_MS` | `600000` | wall-clock ceiling for `429` waits per request |
+| `WAVE_PROXY_RL_BUDGET_MS` | `540000` | wall-clock ceiling for `429` waits and replays on one request; kept below the client's 600s `headerTimeout` |
+| `WAVE_PROXY_STREAM_RETRIES` | `12` | replays of a stream that ended without `finish_reason`/`[DONE]`, or of a request whose upstream sent no response headers |
+| `WAVE_PROXY_HEADER_TIMEOUT_MS` | `90000` | wait for response headers before the attempt is cut short and replayed. Node's default would hang for five minutes, which surfaced as "Timed out waiting for response headers" |
+| `WAVE_PROXY_IDLE_TIMEOUT_MS` | `120000` | no bytes at all from upstream for this long ends the attempt |
 | `WAVE_PROXY_VISION` | on | `0` disables the caption fallback |
 | `WAVE_PROXY_VISION_TARGETS` | (none) | models to caption for unconditionally (`*`, `prefix*` allowed) |
 | `WAVE_PROXY_VISION_MODEL` | `zhipu/glm-5.3-flash:turbo` | captioning model (4x the base flash, reads images, same price) |

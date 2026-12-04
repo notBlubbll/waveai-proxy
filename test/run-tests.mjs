@@ -33,6 +33,7 @@ const seen = [];            // { path, auth, body }
 let limitedHits = 0;
 let visionHits = 0;
 let truncatedHits = 0;
+let stallHits = 0;
 let fivexxHits = 0;
 
 const mock = createServer((req, res) => {
@@ -74,8 +75,11 @@ const mock = createServer((req, res) => {
       return res.end(JSON.stringify({ error: { message: "slow down" } }));
     }
 
-    // Streams `count` text frames `gapMs` apart, then a usage frame. 24 frames at
+    // Streams `count` text frames `gapMs` apart, then a finish frame, a usage
+    // frame and [DONE]: the same shape as a real gateway stream. 24 frames at
     // 40ms is 23 gaps = ~920ms, so 23 tokens after the first -> ~25 tok/s.
+    // (The finish frame matters: without one the proxy rightly treats the
+    // stream as truncated and replays it.)
     const streamTokens = (count, gapMs, usageObj) => {
       res.writeHead(200, { "content-type": "text/event-stream" });
       let i = 0;
@@ -86,6 +90,7 @@ const mock = createServer((req, res) => {
           return;
         }
         clearInterval(timer);
+        res.write('data: {"choices":[{"index":0,"delta":{},"finish_reason":"stop"}]}\n\n');
         res.write(`data: ${JSON.stringify({ choices: [], usage: usageObj })}\n\n`);
         res.write("data: [DONE]\n\n");
         res.end();
@@ -121,6 +126,25 @@ const mock = createServer((req, res) => {
       res.end();
       return;
     }
+    // Stalled upstream: accepts the request, then never sends response headers.
+    // That is what surfaces as "Timed out waiting for response headers". The
+    // first two attempts hang; the third answers normally.
+    if (req.url === "/v1/chat/completions" && body.model === "mock-stall") {
+      stallHits += 1;
+      if (stallHits <= 2) return; // hold the socket open, send nothing
+      res.writeHead(200, { "content-type": "text/event-stream" });
+      res.write('data: {"choices":[{"index":0,"delta":{"content":"answered after stall"}}]}\n\n');
+      res.write('data: {"choices":[{"index":0,"delta":{},"finish_reason":"stop"}]}\n\n');
+      res.write("data: [DONE]\n\n");
+      res.end();
+      return;
+    }
+    // Always stalls: every retry must be exhausted and the client must get a
+    // real 504, not an empty 200.
+    if (req.url === "/v1/chat/completions" && body.model === "mock-stall-forever") {
+      stallHits += 1;
+      return;
+    }
     if (req.url === "/v1/chat/completions" && body.model === "mock-short") {
       return streamTokens(6, 100, { prompt_tokens: 10, completion_tokens: 6, total_tokens: 16 });
     }
@@ -128,6 +152,7 @@ const mock = createServer((req, res) => {
       // The whole reply in a single write: there is no generation window to time.
       let all = "";
       for (let i = 0; i < 24; i++) all += `data: {"choices":[{"index":0,"delta":{"content":"t${i}"}}]}\n\n`;
+      all += 'data: {"choices":[{"index":0,"delta":{},"finish_reason":"stop"}]}\n\n';
       all += `data: ${JSON.stringify({ choices: [], usage: { prompt_tokens: 10, completion_tokens: 24, total_tokens: 34 } })}\n\ndata: [DONE]\n\n`;
       res.writeHead(200, { "content-type": "text/event-stream" });
       return res.end(all);
@@ -1000,6 +1025,10 @@ log("\naccount scope: one window shared by every model");
       WAVE_PROXY_UPSTREAM: `http://127.0.0.1:${mockPort}/v1`,
       WAVE_PROXY_LIMITS: "mock-a=1/500ms,mock-b=1/500ms,*=1/500ms",
       WAVE_PROXY_LIMIT_SCOPE: "account",
+      // fast header timeout + few replays, so the stall tests below run quickly
+      WAVE_PROXY_HEADER_TIMEOUT_MS: "400",
+      WAVE_PROXY_STREAM_RETRIES: "4",
+      WAVE_PROXY_RL_BUDGET_MS: "20000",
     },
     stdio: ["ignore", "pipe", "pipe"],
   });
@@ -1030,6 +1059,43 @@ log("\naccount scope: one window shared by every model");
     JSON.stringify({ a: st.models["mock-a"].max, b: st.models["mock-b"].max }));
   ok("each model keeps its own request counter", st.models["mock-a"].total >= 2 && st.models["mock-b"].total >= 2,
     JSON.stringify({ a: st.models["mock-a"].total, b: st.models["mock-b"].total }));
+
+  // ---- stalled upstream: no response headers ----
+  // The gateway sometimes accepts a request and never answers. That used to hang
+  // for Node's default five minutes and then reach OpenCode as "Timed out waiting
+  // for response headers". Now the attempt is cut short and replayed.
+  log("\nstalled upstream (no response headers): replayed, never surfaced");
+  {
+    const post = (m) => fetch(`${b2}/v1/chat/completions`, {
+      method: "POST",
+      headers: { authorization: "Bearer test-key", "content-type": "application/json" },
+      body: JSON.stringify({ model: m, stream: true, messages: [{ role: "user", content: "hi" }] }),
+    });
+    const before = stallHits;
+    const t0 = Date.now();
+    const r = await post("mock-stall");
+    const text = await r.text();
+    ok("the client gets a complete 200 answer", r.status === 200 && text.includes("answered after stall") && text.includes("[DONE]"),
+      `status ${r.status} :: ${text.slice(0, 80)}`);
+    ok("the stalled attempts were replayed, not surfaced", stallHits - before === 3, `${stallHits - before} upstream attempts`);
+    ok("the wait was the two short timeouts, not a five-minute hang", Date.now() - t0 < 5000, `${Date.now() - t0}ms`);
+  }
+
+  log("\nstalled upstream that never recovers: a real 504, not an empty 200");
+  {
+    stallHits = 0;
+    const before = stallHits;
+    const r = await fetch(`${b2}/v1/chat/completions`, {
+      method: "POST",
+      headers: { authorization: "Bearer test-key", "content-type": "application/json" },
+      body: JSON.stringify({ model: "mock-stall-forever", stream: true, messages: [{ role: "user", content: "hi" }] }),
+    });
+    const text = await r.text();
+    ok("the client gets 504", r.status === 504, `status ${r.status} :: ${text.slice(0, 80)}`);
+    ok("the error names the timeout", text.includes("upstream_timeout") && text.includes("response headers"), text.slice(0, 120));
+    ok("every allowed replay was used before giving up", stallHits - before === 5, `${stallHits - before} attempts (first + 4 replays)`);
+    stallHits = 0;
+  }
   p2.kill();
 }
 

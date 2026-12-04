@@ -197,13 +197,19 @@ function recordCost(r) {
 const MAX_429_RETRIES = 6;
 // Retries for transient 5xx (502/503/504/520/522/524) before giving up.
 const MAX_5XX_RETRIES = 5;
-// Replays of a 200 stream that ended without finish_reason/[DONE]. The gateway
-// drops streams mid-turn often enough that OpenCode's "Chat stream ended without
-// finish_reason" was a regular turn-killer; the body is unchanged, so a replay
-// is safe, and 8 short-backoff attempts ride out a flaky stretch.
-const MAX_STREAM_RETRIES = Number(process.env.WAVE_PROXY_STREAM_RETRIES) || 8;
-// Wall-clock ceiling for 429 waits on a single request.
-const RATE_LIMIT_BUDGET_MS = Number(process.env.WAVE_PROXY_RL_BUDGET_MS) || 10 * 60 * 1000;
+// Replays of a 200 stream that ended without finish_reason/[DONE], or of a
+// request whose upstream never sent response headers. OpenCode fails the turn
+// on either ("Chat stream ended without finish_reason" / "Timed out waiting for
+// response headers"), and the gateway does both often enough that silent
+// replays are worth it. The body is unchanged, so a replay is safe. Each header
+// timeout costs UPSTREAM_HEADER_TIMEOUT_MS, so the count is capped by
+// RATE_LIMIT_BUDGET_MS in practice; WAVE_PROXY_STREAM_RETRIES raises it.
+const MAX_STREAM_RETRIES = Number(process.env.WAVE_PROXY_STREAM_RETRIES) || 12;
+// Wall-clock ceiling for 429 waits and replays on a single request. It must sit
+// below the client's own header timeout (opencode.json headerTimeout, 600s) so
+// the proxy can still answer with a real error instead of the client giving up
+// on a connection that is still retrying.
+const RATE_LIMIT_BUDGET_MS = Number(process.env.WAVE_PROXY_RL_BUDGET_MS) || 9 * 60 * 1000;
 // Never trust a retry-after beyond this; a stuck upstream must not park a turn.
 const RETRY_AFTER_CAP_MS = 120000;
 // Log a line when a request had to wait this long for a slot.
@@ -1422,9 +1428,17 @@ function sessionRetryReport(now) {
   return out;
 }
 
+// Socket-level timeouts for one upstream attempt. The gateway sometimes accepts
+// a connection and then never sends response headers; with Node's defaults that
+// stalls for five minutes and then surfaces as OpenCode's "Timed out waiting for
+// response headers". A stall is transient like a dropped stream, so it gets a
+// short timeout and the caller replays the request (see MAX_STREAM_RETRIES).
+const UPSTREAM_HEADER_TIMEOUT_MS = Number(process.env.WAVE_PROXY_HEADER_TIMEOUT_MS) || 90_000;
+const UPSTREAM_IDLE_TIMEOUT_MS = Number(process.env.WAVE_PROXY_IDLE_TIMEOUT_MS) || 120_000;
+
 function upstreamRequest(target, opts) {
   const mod = target.protocol === "https:" ? httpsRequest : httpRequest;
-  return mod({
+  const req = mod({
     protocol: target.protocol,
     hostname: target.hostname,
     port: target.port || (target.protocol === "https:" ? 443 : 80),
@@ -1433,6 +1447,14 @@ function upstreamRequest(target, opts) {
     headers: opts.headers,
     agent: false,
   });
+  // No response headers within the window, or no bytes at all for the idle
+  // window: fail the attempt so it can be replayed instead of hanging.
+  req.setTimeout(UPSTREAM_IDLE_TIMEOUT_MS, () => {
+    const err = new Error(`upstream idle for ${Math.round(UPSTREAM_IDLE_TIMEOUT_MS / 1000)}s`);
+    err.code = "ETIMEDOUT";
+    req.destroy(err);
+  });
+  return req;
 }
 
 function targetUrl(urlPath) {
@@ -1927,14 +1949,30 @@ async function handle(req, res) {
         streamRetries += 1;
         PROXY_STATE.retriesStream = (PROXY_STATE.retriesStream || 0) + 1;
         noteSessionRetry(sessionId, 502, model);
-        if (streamRetries > MAX_STREAM_RETRIES || Date.now() - budgetStart > RATE_LIMIT_BUDGET_MS) {
-          log(`stream for ${model} still truncated after ${streamRetries - 1} replays; forwarding the last bytes`);
+        // Stop when another attempt could not finish inside the budget: starting
+        // one and then abandoning it mid-wait only adds delay before the same
+        // error. A header timeout needs its full window; a stream replay is
+        // only barred once the budget is actually spent.
+        const left = RATE_LIMIT_BUDGET_MS - (Date.now() - budgetStart);
+        const needsFullWindow = !!result.timeout;
+        if (streamRetries > MAX_STREAM_RETRIES || left <= 0 || (needsFullWindow && left < UPSTREAM_HEADER_TIMEOUT_MS)) {
           clearSessionRetry(sessionId);
+          // A timeout never produced any bytes, so there is nothing to forward:
+          // answer with a real 504 instead of an empty 200, which OpenCode would
+          // report as a malformed stream.
+          if (result.timeout) {
+            log(`upstream for ${model} sent no headers on ${streamRetries - 1} attempts; giving up with 504`);
+            return sendJson(res, 504, JSON.stringify({ error: { code: "upstream_timeout",
+              message: `waveai-proxy: upstream sent no response headers on ${streamRetries} attempts (${result.cause || "timeout"})` } }));
+          }
+          log(`stream for ${model} still truncated after ${streamRetries - 1} replays; forwarding the last bytes`);
           res.writeHead(200, { "content-type": "text/event-stream" });
           return res.end(result.text || "");
         }
         const wait = Math.min(400 * streamRetries, 2000);
-        log(`truncated stream for ${model}; replaying in ${wait}ms (attempt ${streamRetries}/${MAX_STREAM_RETRIES})`);
+        log(result.timeout
+          ? `no response headers from upstream for ${model}; replaying in ${wait}ms (attempt ${streamRetries}/${MAX_STREAM_RETRIES})`
+          : `truncated stream for ${model}; replaying in ${wait}ms (attempt ${streamRetries}/${MAX_STREAM_RETRIES})`);
         await sleep(wait);
         continue;
       }
@@ -2014,14 +2052,36 @@ function forward(req, res, url, body, model, isChat, opts = {}) {
       return finish({ done: true });
     }
 
+    // Headers must arrive within this window. The gateway sometimes accepts the
+    // connection and then sends nothing; Node would wait five minutes and the
+    // client would see "Timed out waiting for response headers". Instead the
+    // attempt fails fast and the caller replays it.
+    let headersTimer = setTimeout(() => {
+      if (up.res || settled) return;
+      const err = new Error(`no response headers within ${Math.round(UPSTREAM_HEADER_TIMEOUT_MS / 1000)}s`);
+      err.code = "ETIMEDOUT";
+      log(`upstream sent no headers for ${model || "-"} within ${Math.round(UPSTREAM_HEADER_TIMEOUT_MS / 1000)}s; replaying`);
+      try { up.destroy(err); } catch {}
+    }, UPSTREAM_HEADER_TIMEOUT_MS);
+    headersTimer.unref?.();
+    const clearHeadersTimer = () => { if (headersTimer) { clearTimeout(headersTimer); headersTimer = null; } };
+
     up.on("error", (err) => {
+      clearHeadersTimer();
       if (res.headersSent) { try { res.end(); } catch {} return finish({ done: true }); }
+      // A timeout or a dropped connection before any reply is transient: hand it
+      // to the caller for a replay rather than failing the turn.
+      if (isChat && opts.retry5xx && !up.res) {
+        return finish({ streamTruncated: true, status: 504, headers: {}, text: "", timeout: true,
+          cause: err?.message || String(err) });
+      }
       log(`upstream error: ${err?.message || err}`);
       send(res, 502, "text/plain", `waveai-proxy upstream error: ${err?.message || err}\n`);
       finish({ done: true });
     });
 
     up.on("response", (rawRes) => {
+      clearHeadersTimer();
       const status = rawRes.statusCode || 502;
       // We ask for identity, but the gateway may still compress a reply. Decode it
       // here: the client gets plain bytes and the headers stay consistent with them.
