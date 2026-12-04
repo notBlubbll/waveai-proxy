@@ -80,11 +80,9 @@ const TOKEN_LIMITS_DEFAULT = "*=1048576/60s";
 const PRICING_SOURCES = {
   "amazon/ergo-1.0": "llmgateway/ergo-1.0",
   "anthropic/claude-haiku-5.5": "anthropic/claude-haiku-5-5",
-  "anthropic/claude-opus-5.5": "anthropic/claude-opus-5-5",
   "deepseek/deepseek-v4-flash-0731": "alibaba/deepseek-v4-flash-0731",
   "deepseek/deepseek-v4.1-flash-1017": "requesty/deepseek-v4.1-flash-1017",
   "deepseek/deepseek-v4.1-flash-1017:cocaine": "requesty/deepseek-v4.1-flash-1017 (variant)",
-  "deepseek/deepseek-v4.1-flash-1017-uncensored": "venice/deepseek-v4-1-flash-1017-uncensored",
   "minimax/minimax-m3.1-flash": "minimax/MiniMax-M3.1-Flash",
   "moonshotai/kimi-k2.5": "watt/Kimi-K2.5",
   "moonshotai/kimi-k2.6": "moonshotai/kimi-k2.6",
@@ -92,11 +90,12 @@ const PRICING_SOURCES = {
   "moonshotai/kimi-k3": "moonshotai/kimi-k3",
   "openai/gpt-3.5-turbo": "edenai/gpt-3.5-turbo",
   "openai/gpt-6.2-astra": "openai/gpt-6.2-astra",
+  "openai/gpt-6.2-sol": "openai/gpt-6.2-sol",
   "openai/gpt-oss-120b:turbo": "opper/gpt-oss-120b (turbo variant)",
   "qwen/qwen3.8-27b": "opper/qwen3.8-27b",
   "qwen/qwen3.8-27b-uncensored": "unrestricted/qwen3.8-27b-uncensored",
   "qwen/qwen3.8-flash-next": "requesty/qwen3.8-flash-next",
-  "stepfun/step-5-preview": "stepfun/step-5-preview",
+  "stepfun/step-5": "stepfun/step-5-preview (same weights; the gateway renamed the id)",
   "tencent/hy4-flash": "requesty/hy4-flash",
   "thinkingmachines/inkling-2-small": "tokenharbor/inkling-2-small",
   "xiaomi/mimo-v2.6-flash": "xiaomi/mimo-v2.6-flash",
@@ -111,10 +110,8 @@ const PRICING_SOURCES = {
 const PRICING_DEFAULT = {
   "amazon/ergo-1.0": { in: 1, out: 3, cached: 0.03 },
   "anthropic/claude-haiku-5.5": { in: 0.1, out: 0.5, cached: 0.01 },
-  "anthropic/claude-opus-5.5": { in: 4, out: 20, cached: 0.2 },
   "deepseek/deepseek-v4.1-flash-1017": { in: 0.35, out: 1.32, cached: 0.03 },
   "deepseek/deepseek-v4.1-flash-1017:cocaine": { in: 0.35, out: 1.32, cached: 0.03 },
-  "deepseek/deepseek-v4.1-flash-1017-uncensored": { in: 0.33, out: 1.32, cached: 0.00825 },
   "minimax/minimax-m3.1-flash": { in: 0.15, out: 0.6, cached: 0.015 },
   "moonshotai/kimi-k2.5": { in: 0.6, out: 3, cached: 0 },
   "moonshotai/kimi-k2.6": { in: 0.95, out: 4, cached: 0.16 },
@@ -122,11 +119,12 @@ const PRICING_DEFAULT = {
   "moonshotai/kimi-k3": { in: 3, out: 15, cached: 0.3 },
   "openai/gpt-3.5-turbo": { in: 0.5, out: 1.5, cached: 0 },
   "openai/gpt-6.2-astra": { in: 8, out: 40, cached: 0.4 },
+  "openai/gpt-6.2-sol": { in: 2, out: 10, cached: 0.1 },
   "openai/gpt-oss-120b:turbo": { in: 1.1622, out: 4.88124, cached: 0 },
   "qwen/qwen3.8-27b": { in: 0.5811, out: 3, cached: 0 },
   "qwen/qwen3.8-27b-uncensored": { in: 0.5, out: 1, cached: 0.05 },
   "qwen/qwen3.8-flash-next": { in: 0.2, out: 0.5, cached: 0.05 },
-  "stepfun/step-5-preview": { in: 1.04613, out: 2.98895, cached: 0.10461 },
+  "stepfun/step-5": { in: 1.04613, out: 2.98895, cached: 0.10461 },
   "tencent/hy4-flash": { in: 0.07, out: 0.281, cached: 0.003 },
   "thinkingmachines/inkling-2-small": { in: 0.3, out: 1, cached: 0.03 },
   "xiaomi/mimo-v2.6-flash": { in: 0.14, out: 0.28, cached: 0.0028 },
@@ -148,6 +146,12 @@ const RETIRED_PRICING = {
   // retired 2026-12-03: 503 "upstream capacity or maintenance" on every call,
   // zero tokens ever emitted (5 attempts over 2h + 3 speed-test runs)
   "deepseek/deepseek-v4-flash-0731": { in: 0.44, out: 1.32, cached: 0.044 },
+  // retired 2026-12-04: the gateway dropped them (404 "Model not found")
+  "anthropic/claude-opus-5.5": { in: 4, out: 20, cached: 0.2 },
+  "deepseek/deepseek-v4.1-flash-1017-uncensored": { in: 0.33, out: 1.32, cached: 0.00825 },
+  // renamed 2026-12-04: stepfun/step-5-preview -> stepfun/step-5 (same weights);
+  // history logged under the old id keeps its cost
+  "stepfun/step-5-preview": { in: 1.04613, out: 2.98895, cached: 0.10461 },
 };
 
 function parsePricing(src) {
@@ -2244,12 +2248,10 @@ function trimOldImages(body) {
 // Used only to decide when a compaction request is too big to send whole.
 const CONTEXT_WINDOWS = {
   "amazon/ergo-1.0": 1048576,
-  "anthropic/claude-opus-5.5": 200000,
   "anthropic/claude-haiku-5.5": 200000,
   "openai/gpt-3.5-turbo": 16385,
   "deepseek/deepseek-v4.1-flash-1017": 1048576,
   "deepseek/deepseek-v4.1-flash-1017:cocaine": 1048576,
-  "deepseek/deepseek-v4.1-flash-1017-uncensored": 1048576,
   "minimax/minimax-m3.1-flash": 262144,
   "moonshotai/kimi-k3": 262144,
   "moonshotai/kimi-k2.7-code": 262144,
@@ -2257,10 +2259,11 @@ const CONTEXT_WINDOWS = {
   "moonshotai/kimi-k2.5": 262144,
   "openai/gpt-oss-120b:turbo": 131072,
   "openai/gpt-6.2-astra": 1048576,
+  "openai/gpt-6.2-sol": 1050000,
   "qwen/qwen3.8-27b": 131072,
   "qwen/qwen3.8-27b-uncensored": 131072,
   "qwen/qwen3.8-flash-next": 131072,
-  "stepfun/step-5-preview": 131072,
+  "stepfun/step-5": 131072,
   "tencent/hy4-flash": 131072,
   "thinkingmachines/inkling-2-small": 131072,
   "xiaomi/mimo-v2.6-pro": 131072,

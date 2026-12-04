@@ -35,7 +35,7 @@ on a different model instead of killing the turn.
 
 ## Models
 
-Every model WaveAI lists. The request and token caps are **account-wide, not per
+Every model WaveAI lists (27 as of 2026-12-04). The request and token caps are **account-wide, not per
 model**: 20 requests/minute and 1,048,576 tokens/minute for the open-source
 models, and the non-open-source ones (Claude, GPT) get a 200,000 tokens/minute
 penalty — one shared budget, so saturating one model exhausts the rest. Context windows are estimates (the gateway does not publish per-model
@@ -45,10 +45,8 @@ windows); the big-context families get 1M, the small and mid ones 262k or 131k.
 | --- | --- | --- | --- | --- |
 | `amazon/ergo-1.0` | 1,048,576 | 65,536 | via captioning | yes |
 | `anthropic/claude-haiku-5.5` | 200,000 | 32,768 | native | yes |
-| `anthropic/claude-opus-5.5` | 200,000 | 32,768 | native | yes |
 | `deepseek/deepseek-v4.1-flash-1017` | 1,048,576 | 65,536 | native | yes |
 | `deepseek/deepseek-v4.1-flash-1017:cocaine` | 1,048,576 | 65,536 | native | yes |
-| `deepseek/deepseek-v4.1-flash-1017-uncensored` | 1,048,576 | 65,536 | native | yes |
 | `minimax/minimax-m3.1-flash` | 262,144 | 32,768 | native | yes |
 | `moonshotai/kimi-k3` | 262,144 | 32,768 | native | yes |
 | `moonshotai/kimi-k2.7-code` | 262,144 | 32,768 | native | yes |
@@ -56,11 +54,12 @@ windows); the big-context families get 1M, the small and mid ones 262k or 131k.
 | `moonshotai/kimi-k2.5` | 262,144 | 32,768 | native | yes |
 | `openai/gpt-3.5-turbo` | 16,385 | 16,384 | via captioning | yes |
 | `openai/gpt-6.2-astra` | 1,048,576 | 65,536 | native | yes |
+| `openai/gpt-6.2-sol` | 1,050,000 | 32,768 | native | yes |
 | `openai/gpt-oss-120b:turbo` | 131,072 | 32,768 | via captioning | yes |
 | `qwen/qwen3.8-27b` | 131,072 | 32,768 | no (400) | no (400) |
 | `qwen/qwen3.8-27b-uncensored` | 131,072 | 32,768 | native | yes |
 | `qwen/qwen3.8-flash-next` | 131,072 | 32,768 | native | yes |
-| `stepfun/step-5-preview` | 131,072 | 32,768 | native | yes |
+| `stepfun/step-5` | 131,072 | 32,768 | native | yes |
 | `tencent/hy4-flash` | 131,072 | 32,768 | native | yes |
 | `thinkingmachines/inkling-2-small` | 131,072 | 32,768 | native | yes |
 | `xiaomi/mimo-v2.6-flash` | 131,072 | 32,768 | native | yes |
@@ -77,14 +76,14 @@ windows); the big-context families get 1M, the small and mid ones 262k or 131k.
 > exhausts every other model too. A second key is a second window, which is the
 > only way to get more headroom.
 
-- **Speed ranking (2026-12-03, definitive: 29 models x 3 runs, median of end-to-end
+- **Speed ranking (2026-12-03, definitive; the catalog has since changed, see Deprecated ids: 29 models x 3 runs, median of end-to-end
   wall clock from send to last text frame ? TTFT and reasoning tokens included ?
   ~12k-token prompt, 800 max output tokens). Fastest model:
   openai/gpt-oss-120b:turbo at 424.9 tok/s.** Full order, tok/s:
   gpt-oss-120b:turbo 424.9 ? glm-5.3 251.7 ? glm-5.4 225.1 ? glm-5.3-flash:turbo
   196.6 ? glm-5.2 154.0 ? claude-haiku-5.5 146.0 ? hy4-flash 143.6 ?
   minimax-m3.1-flash 136.8 ? deepseek-v4.1-flash-1017:cocaine 135.0 ?
-  step-5-preview 134.6 ? ergo-1.0 132.6 ? inkling-2-small 121.5 ? kimi-k3 85.0 ?
+  step-5 (then step-5-preview) 134.6 ? ergo-1.0 132.6 ? inkling-2-small 121.5 ? kimi-k3 85.0 ?
   glm-5.3-flash-uncensored 75.1 ? claude-opus-5.5 66.7 ? kimi-k2.6 61.1 ?
   qwen3.8-27b-uncensored 60.8 ? mimo-v2.6-pro 60.0 ? gpt-3.5-turbo 59.1 ?
   kimi-k2.5 56.1 ? gpt-6.2-astra 56.1 ? kimi-k2.7-code 48.9 ? glm-5.3-flash 48.3 ?
@@ -101,7 +100,7 @@ windows); the big-context families get 1M, the small and mid ones 262k or 131k.
 - **Image matrix (2026-12-03, real 8x8 PNG, "what colour is this?"):** 22 of 29
   answered with the colour ? every GLM, DeepSeek 4.1, Kimi, MiniMax, Claude,
   `gpt-6.2-astra`, `hy4-flash`, `inkling-2-small`, `ergo`-class routers' models,
-  `mimo` and `step-5-preview`. `qwen/qwen3.8-27b` refuses images (`400 could not
+  `mimo` and `step-5`. `qwen/qwen3.8-27b` refuses images (`400 could not
   process the provided image input`) and is captioned via
   `WAVE_PROXY_VISION_TARGETS`. Five models could not be verified because the
   gateway served them `503 temporarily offline for maintenance` on every attempt
@@ -109,9 +108,9 @@ windows); the big-context families get 1M, the small and mid ones 262k or 131k.
   `openai/gpt-oss-120b:turbo`, `zhipu/glm-5.2`, `zhipu/glm-5.3`) ? they stay
   declared text-only until a green window; a rejected image is still retried with
   captions automatically, so nothing fails a turn.
-- **Verified against the live gateway (2026-12-03).** `GET /v1/models` listed 29
-  ids and every one was exercised with real requests; the 28 healthy ones answer
-  and `deepseek/deepseek-v4-flash-0731` was retired (see Deprecated ids). Model ids are the gateway's
+- **Verified against the live gateway (2026-12-03).** `GET /v1/models` lists 27
+  ids as of 2026-12-04 (the gateway removed two and renamed one since 2026-12-03;
+  see Deprecated ids), and every current model was exercised with real requests. Model ids are the gateway's
   own `vendor/model` ids, colons included, and go upstream byte-exact.
 - **The limits are shared, not per model.** Measured 2026-12-03: 16 requests
   round-robin across four different models, then `429` on all four at once with
